@@ -1,36 +1,5 @@
 {
   "format": "restaurants-inbox-index",
   "version": 1,
-  "files": [
-    "brewgarden-cleveland-20261024-bf94d2471a38.json",
-    "chicago-coffee-korean-bars-fusion-20261013-2232.json",
-    "cleveland-20261013-0eb1c20e5a3a4269.json",
-    "cleveland-asian-brunch-20261013-2217.json",
-    "cleveland-bagel-burger-20261013-2216.json",
-    "cleveland-bars-20261013-2218.json",
-    "cleveland-chinese-20261013-2219.json",
-    "cleveland-french-greek-indian-italian-20261013-2221.json",
-    "france-monaco-eze-20261013-2246.json",
-    "japan-korea-visited-20261121-6a67c2d8.json",
-    "london-dinner-tea-20261014-0801.json",
-    "napa-dinner-bakery-20261014-0752.json",
-    "napa-sanfrancisco-20261014-0755.json",
-    "nyc-american-brunch-coffee-bagel-20261014-1306.json",
-    "nyc-bars-20261013-1852.json",
-    "nyc-bazaar-barcode-20261122-250b66c5.json",
-    "nyc-burgers-20261013-1526.json",
-    "nyc-cambodian-asianfusion-20261013-1849.json",
-    "nyc-coffee-steakhouse-croissants-20261016-0805.json",
-    "nyc-french-20261013-1538.json",
-    "nyc-indian-20261013-1559.json",
-    "nyc-italian-20261013-1734.json",
-    "nyc-japanese-thai-20261016-0816.json",
-    "nyc-korean-pocha-20261101-batch-1-57entries.json",
-    "nyc-korean-pocha-20261101-batch-2-57entries.json",
-    "nyc-korean-pocha-20261101-batch-3-57entries.json",
-    "nyc-sappeisan-tosokchon-joes-20261101-d00f3042.json",
-    "nyc-sweets-croissants-20261014-1312.json",
-    "nyc-vietnamese-matcha-20261016-0803.json",
-    "spain-barcelona-madrid-20261122-f07e3043.json"
-  ]
+  "files": []
 }
