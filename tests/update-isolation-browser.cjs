@@ -1,6 +1,13 @@
 // Defensive local lifecycle regression: real app plus a synthetic sibling scope.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('node:http'),path=require('node:path');
+// Poll awaited evaluate results explicitly: this runtime's waitForFunction can
+// treat a Promise-returning predicate as ready before its boolean is resolved.
+async function waitForState(page,predicate,label,timeout=10000){
+ const deadline=Date.now()+timeout;let state;
+ do{state=await page.evaluate(predicate);if(state===true){assert.equal(state,true,label);return;}await page.waitForTimeout(25);}while(Date.now()<deadline);
+ assert.equal(state,true,label);
+}
 (async()=>{
  const root=path.resolve(__dirname,'../pages-dist');let release='local-a',failShell=false;
  const siblingWorker=`const C='synthetic-sibling-shell';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./']))));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>{if(e.request.mode==='navigate')e.respondWith(caches.match(e.request).then(x=>x||fetch(e.request)));});`;
@@ -19,7 +26,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
   browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-dev-shm-usage']});
   const context=await browser.newContext({viewport:{width:390,height:844}});await context.route('https://**',route=>route.abort());
   const page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));const origin='http://127.0.0.1:'+server.address().port;
-  await page.goto(origin+'/Restuarants/');await page.locator('#empty').waitFor();await page.evaluate(()=>navigator.serviceWorker.ready);await page.reload();
+  await page.goto(origin+'/Restuarants/');await page.locator('#empty').waitFor();await assert.rejects(waitForState(page,()=>Promise.resolve(false),'false Promise must not satisfy the wait',60),/false Promise must not satisfy the wait/);await page.evaluate(()=>navigator.serviceWorker.ready);await page.reload();
   await page.locator('#dock-add').click();await page.locator('#name').fill('Synthetic lifecycle place');await page.locator('#city').fill('NYC');await page.locator('#cuisine').fill('French');await page.locator('#notes').fill('Preserve through update');await page.locator('#save').click();await page.locator('.card h3').waitFor({state:'attached'});
   const snapshot=()=>page.evaluate(async()=>{const db=await import('./db.js');const {exportedAt,...packet}=await db.notebookBackup();return packet;});
   const saved=await snapshot();
@@ -36,13 +43,14 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
   await page.locator('#dock-add').click();await page.locator('#name').fill('Another unsaved synthetic draft');
   failShell=false;release='local-b';
   await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();});
-  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting);
+  await waitForState(page,async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting,'updated worker must be waiting');
   const activate=()=>page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();r.waiting?.postMessage({type:'ACTIVATE_WHEN_READY'});});
   await activate();await page.waitForTimeout(150);assert.ok((await page.evaluate(()=>caches.keys())).some(name=>name.endsWith('local-a')));
   await page.getByRole('button',{name:'Close restaurant editor',exact:true}).click();await activate();await page.waitForTimeout(150);assert.ok((await page.evaluate(()=>caches.keys())).some(name=>name.endsWith('local-a')),'second tab open form must defer activation');
   const reloaded=page.waitForEvent('domcontentloaded');
   await other.getByRole('button',{name:'Close restaurant editor',exact:true}).click();await activate();await reloaded;await page.locator('.card h3').waitFor({state:'attached'});
-  await page.waitForFunction(async()=>!(await caches.keys()).some(name=>name.endsWith('local-a')));
+  await waitForState(page,async()=>!(await caches.keys()).some(name=>name.endsWith('local-a')),'old app cache must be removed after activation');
+  assert.equal((await page.evaluate(()=>caches.keys())).some(name=>name.endsWith('local-a')),false);
   assert.ok((await page.evaluate(()=>caches.keys())).some(name=>name.endsWith('local-b')));assert.deepEqual(await snapshot(),saved);
   const siblingAfter=await sibling.evaluate(async()=>({scopes:(await navigator.serviceWorker.getRegistrations()).map(r=>r.scope).sort(),shell:await(await caches.open('synthetic-sibling-shell')).match(location.href).then(r=>r.text())}));
   assert.deepEqual(siblingAfter,siblingBefore);
