@@ -40,7 +40,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
   const activate=()=>page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();r.waiting?.postMessage({type:'ACTIVATE_WHEN_READY'});});
   await activate();await page.waitForTimeout(150);assert.ok((await page.evaluate(()=>caches.keys())).some(name=>name.endsWith('local-a')));
   await page.getByRole('button',{name:'Close restaurant editor',exact:true}).click();await activate();await page.waitForTimeout(150);assert.ok((await page.evaluate(()=>caches.keys())).some(name=>name.endsWith('local-a')),'second tab open form must defer activation');
-  await other.getByRole('button',{name:'Close restaurant editor',exact:true}).click();await activate();
+  const reloaded=page.waitForEvent('domcontentloaded');
+  await other.getByRole('button',{name:'Close restaurant editor',exact:true}).click();await activate();await reloaded;await page.locator('.card h3').waitFor({state:'attached'});
   await page.waitForFunction(async()=>!(await caches.keys()).some(name=>name.endsWith('local-a')));
   assert.ok((await page.evaluate(()=>caches.keys())).some(name=>name.endsWith('local-b')));assert.deepEqual(await snapshot(),saved);
   const siblingAfter=await sibling.evaluate(async()=>({scopes:(await navigator.serviceWorker.getRegistrations()).map(r=>r.scope).sort(),shell:await(await caches.open('synthetic-sibling-shell')).match(location.href).then(r=>r.text())}));

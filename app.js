@@ -290,6 +290,7 @@ function tastings(notes){
 
 $('github-pull').onclick=async()=>{
  if(checkingInbox||busy||document.querySelector('dialog[open]')){toast('Finish the open form before pulling.');return;}
+ const previousIds=new Set(rows.map(row=>row.id));
  checkingInbox=true;$('github-pull').disabled=true;$('inbox-check').disabled=true;let saved=0,totalPackets=0,skippedExpired=0,skippedAcknowledged=0,recoveredExpired=0,cursor='';
  try{
   inbox.open();
@@ -313,7 +314,15 @@ $('github-pull').onclick=async()=>{
   cursor=data.nextCursor||'';
   $('inbox-status').textContent=`${saved} new restaurants saved locally · ${totalPackets} deliveries checked${cursor?' · pulling next batch…':''}`;
   }while(cursor);
-  await refresh();collection='all';selectedCity='';visitFilter='all';$('search').value='';render();if(totalPackets)maps.locateMissing();
+  await refresh();
+  if(saved){
+   const delivered=rows.filter(row=>!row.deletedAt&&!previousIds.has(row.id));
+   // Keep an existing collection that shows this delivery, otherwise use its
+   // regional tab. Mixed deliveries remain available through both tabs.
+   if(delivered.length&&!regionRows(delivered,collection).length)collection=delivered.some(row=>restaurantCountry(row)==='United States')?'us':'international';
+   selectedCountry='';selectedCity='';visitFilter='all';view='list';$('search').value='';$('map-cuisine').value='';render();
+  }
+  if(totalPackets)maps.locateMissing();
   inbox.close();
   const message=(totalPackets?`${saved} new restaurants saved locally. Existing entries preserved${recoveredExpired?`; ${recoveredExpired} older deliveries checked for missing entries`:''}. GitHub deletion acknowledged; cleanup is scheduled.`:`No new GitHub lists waiting. ${rows.filter(r=>!r.deletedAt).length} restaurants on this device.`)+(skippedExpired?` ${skippedExpired} expired deliveries skipped; ask your assistant to resend if needed.`:'')+(skippedAcknowledged?` ${skippedAcknowledged} previously acknowledged deliveries skipped.`:'');$('inbox-status').textContent=message;toast(message);
  }catch(e){await refresh().catch(()=>{});$('inbox-status').textContent=e.message;toast(e.message);}
