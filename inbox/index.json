@@ -1,5 +1,7 @@
 {
   "format": "restaurants-inbox-index",
   "version": 1,
-  "files": []
+  "files": [
+    "nyc_pizza_20261209_8d909e18_release.json"
+  ]
 }
