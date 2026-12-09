@@ -1,4 +1,4 @@
-import {planImport,key,roundQuarter,withVisitStatus,canonicalCuisine,isNYC,isKoreanPocha,isItalianPizza,norm} from './core.js';
+import {planImport,key,roundQuarter,withVisitStatus,canonicalCuisine,isNYC,isKoreanPocha,isItalianPizza,hasExplicitVisit,VISITED_UNRATED,norm} from './core.js';
 import {backupRecords,stableRecord} from './backup.js';
 const DATABASE = 'table-notes-local-v1';
 let db;
@@ -67,15 +67,16 @@ export function mergeDelivery(id,incoming,updateRatings=false,mergePizza=true){r
   for(const row of current.result){
    if(row.deletedAt)continue;
    const update=updates.get(key(row));if(!update)continue;
-   const pizza=mergePizza&&canonicalCuisine(row.city,row.cuisine)==='Pizza';
+   const pizza=mergePizza&&canonicalCuisine(row.city,row.cuisine)==='Pizza',explicitVisit=mergePizza&&hasExplicitVisit(update);
    // Exact name/city/cuisine/address only: never guess which branch to update.
    // Unrated lists never demote visited Pizza.
    const rated=update.rating!==null&&update.rating!==undefined&&update.rating!=='';
-   if(!pizza&&!updateRatings)continue;
+   if(!pizza&&!updateRatings&&!explicitVisit)continue;
    const oldNotes=row.notes||'',newNotes=update.notes||'';
-   const append=pizza&&newNotes&&!('\n\n'+oldNotes+'\n\n').includes('\n\n'+newNotes+'\n\n');
+   const append=(pizza||explicitVisit)&&newNotes&&!('\n\n'+oldNotes+'\n\n').includes('\n\n'+newNotes+'\n\n');
    records.put(withVisitStatus({...row,cuisine:canonicalCuisine(row.city,row.cuisine),
-    rating:pizza?(rated?update.rating:row.rating):update.rating,
+    rating:pizza||explicitVisit?(rated?update.rating:row.rating):update.rating,
+    ...(explicitVisit?{tags:[...(row.tags||[]).filter(t=>norm(t)!==norm(VISITED_UNRATED)),VISITED_UNRATED]}:{}),
     ...(append?{notes:oldNotes?oldNotes+'\n\n'+newNotes:newNotes}:{}),updatedAt:now}));
   }
   count=plan.add.length;settings.put({key:'delivery:'+id,value:true});
