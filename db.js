@@ -1,4 +1,4 @@
-import {planImport,key,roundQuarter,withVisitStatus,canonicalCuisine,isNYC,isKoreanPocha,norm} from './core.js';
+import {planImport,key,roundQuarter,withVisitStatus,canonicalCuisine,isNYC,isKoreanPocha,isItalianPizza,norm} from './core.js';
 import {backupRecords,stableRecord} from './backup.js';
 const DATABASE = 'table-notes-local-v1';
 let db;
@@ -58,9 +58,28 @@ export async function restoreNotebook(packet){
 
 
 // Records and receipt commit together; readwrite serialization prevents cross-tab duplicates.
-export function mergeDelivery(id,incoming,updateRatings=false){return new Promise((resolve,reject)=>{
+export function mergeDelivery(id,incoming,updateRatings=false,mergePizza=true){return new Promise((resolve,reject)=>{
  const tx=db.transaction(['restaurants','settings'],'readwrite'),records=tx.objectStore('restaurants'),settings=tx.objectStore('settings');let count=0;
- const receipt=settings.get('delivery:'+id);receipt.onsuccess=()=>{if(receipt.result)return;const current=records.getAll();current.onsuccess=()=>{try{const plan=planImport(current.result,incoming),now=new Date().toISOString();for(const row of plan.add)records.put({...row,id:crypto.randomUUID(),createdAt:now,updatedAt:now,assistantNew:true});if(updateRatings){const ratings=new Map(incoming.map(row=>[key(row),row.rating]));for(const row of current.result)if(ratings.has(key(row)))records.put(withVisitStatus({...row,rating:ratings.get(key(row)),updatedAt:now}));}count=plan.add.length;settings.put({key:'delivery:'+id,value:true});}catch{tx.abort();}};};
+ const receipt=settings.get('delivery:'+id);receipt.onsuccess=()=>{if(receipt.result)return;const current=records.getAll();current.onsuccess=()=>{try{
+  const plan=planImport(current.result,incoming),now=new Date().toISOString();
+  for(const row of plan.add)records.put({...row,id:crypto.randomUUID(),createdAt:now,updatedAt:now,assistantNew:true});
+  const updates=new Map(incoming.map(row=>[key(row),row]));
+  for(const row of current.result){
+   if(row.deletedAt)continue;
+   const update=updates.get(key(row));if(!update)continue;
+   const pizza=mergePizza&&canonicalCuisine(row.city,row.cuisine)==='Pizza';
+   // Exact name/city/cuisine/address only: never guess which branch to update.
+   // Unrated lists never demote visited Pizza.
+   const rated=update.rating!==null&&update.rating!==undefined&&update.rating!=='';
+   if(!pizza&&!updateRatings)continue;
+   const oldNotes=row.notes||'',newNotes=update.notes||'';
+   const append=pizza&&newNotes&&!('\n\n'+oldNotes+'\n\n').includes('\n\n'+newNotes+'\n\n');
+   records.put(withVisitStatus({...row,cuisine:canonicalCuisine(row.city,row.cuisine),
+    rating:pizza?(rated?update.rating:row.rating):update.rating,
+    ...(append?{notes:oldNotes?oldNotes+'\n\n'+newNotes:newNotes}:{}),updatedAt:now}));
+  }
+  count=plan.add.length;settings.put({key:'delivery:'+id,value:true});
+ }catch{tx.abort();}};};
  tx.oncomplete=()=>{notebookChanged();resolve(count);};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Could not save inbox entries.'));
 });}
 
@@ -90,7 +109,7 @@ export function reconcileVisitStatus(){return new Promise((resolve,reject)=>{
  tx.oncomplete=()=>{notebookChanged();resolve();};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Could not update To try entries.'));
 });}
 
-// Relabel in place, including Trash. Never merge or delete restaurant records,
+// Reconcile legacy Pocha and Pizza aliases in place, including Trash. Never merge or delete restaurant records,
 // even when two entries would now have the same import key.
 export function reconcilePochaCategories(){return new Promise((resolve,reject)=>{
  const tx=db.transaction(['restaurants','settings'],'readwrite'),records=tx.objectStore('restaurants'),settings=tx.objectStore('settings');
@@ -100,9 +119,11 @@ export function reconcilePochaCategories(){return new Promise((resolve,reject)=>
   for(const {key:source,value} of notes.result){
    if(!source.startsWith('category-note:')||typeof value!=='string'||!value.trim())continue;
    let path;try{path=JSON.parse(source.slice(14));}catch{continue;}
-   if(!Array.isArray(path)||!(path[0]==='*'||isNYC(path[0])))continue;
-   if(!(path.length===2&&isKoreanPocha(path[1])||path.length===3&&norm(path[1])==='korean'&&norm(path[2])==='pocha'))continue;
-   const target='category-note:'+JSON.stringify([path[0],'Korean','Pocha']),marker='category-alias-copied:'+source;
+   if(!Array.isArray(path))continue;
+   const pizza=path.length===2&&isItalianPizza(path[1])||path.length===3&&norm(path[1])==='italian'&&norm(path[2])==='pizza';
+   const pocha=(path[0]==='*'||isNYC(path[0]))&&(path.length===2&&isKoreanPocha(path[1])||path.length===3&&norm(path[1])==='korean'&&norm(path[2])==='pocha');
+   if(!pizza&&!pocha)continue;
+   const target='category-note:'+JSON.stringify(pizza?[path[0],'Pizza']:[path[0],'Korean','Pocha']),marker='category-alias-copied:'+source;
    if(source===target||values.get(marker)===value)continue;
    const current=values.get(target),hasCopy=typeof current==='string'&&('\n\n'+current+'\n\n').includes('\n\n'+value+'\n\n');
    const merged=hasCopy?current:typeof current==='string'&&current?current+'\n\n'+value:value;

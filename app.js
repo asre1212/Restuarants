@@ -265,7 +265,7 @@ $('github-pull').onclick=async()=>{
    const deliveryKey='github:'+packet.id,alreadySaved=await setting('delivery:'+deliveryKey);
    if(packet.recoveredExpired)recoveredExpired++;
    if(!alreadySaved){
-    saved+=await mergeDelivery(deliveryKey,parsed.map(r=>r.value),!packet.recoveredExpired&&packet.packet.updateRatings===true);
+    saved+=await mergeDelivery(deliveryKey,parsed.map(r=>r.value),!packet.recoveredExpired&&packet.packet.updateRatings===true,!packet.recoveredExpired);
     const verified=new Set((await all()).map(key));if(parsed.some(r=>!verified.has(key(r.value))))throw Error('Device storage verification failed. The GitHub file has been kept.');
    }
    const ack=await inbox.request('./api/github/ack',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:packet.id,receipt:packet.receipt,receiptToken:packet.receiptToken})});
