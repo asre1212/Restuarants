@@ -1,4 +1,4 @@
-import {planImport,key,roundQuarter,withVisitStatus,canonicalCity,canonicalCuisine,isNYC,isKoreanPocha,isBurgerCuisine,norm} from './core.js';
+import {planImport,key,roundQuarter,withVisitStatus,canonicalCity,canonicalCuisine,isNYC,isKoreanPocha,isBurgerCuisine,isItalianPizza,hasExplicitVisit,VISITED_UNRATED,norm} from './core.js';
 import {backupRecords,stableRecord} from './backup.js';
 const DATABASE = 'table-notes-local-v1';
 let db;
@@ -15,8 +15,9 @@ function copyCategoryNoteAliases(settings,saved){
    const city=canonicalCity(path[0]);
    const isPocha=(city==='*'||isNYC(city))&&(path.length===2&&isKoreanPocha(path[1])||path.length===3&&norm(path[1])==='korean'&&norm(path[2])==='pocha');
    const isBurgers=path.length===2&&isBurgerCuisine(path[1]);
-   if(city===path[0]&&!isPocha&&!isBurgers)continue;
-   const target='category-note:'+JSON.stringify([city,...(isPocha?['Korean','Pocha']:isBurgers?['Burgers']:path.slice(1))]),marker='category-alias-copied:'+source;
+   const isPizza=path.length===2&&isItalianPizza(path[1])||path.length===3&&norm(path[1])==='italian'&&norm(path[2])==='pizza';
+   if(city===path[0]&&!isPocha&&!isBurgers&&!isPizza)continue;
+   const target='category-note:'+JSON.stringify([city,...(isPocha?['Korean','Pocha']:isBurgers?['Burgers']:isPizza?['Pizza']:path.slice(1))]),marker='category-alias-copied:'+source;
    if(source===target||values.get(marker)===value)continue;
    const current=values.get(target),hasCopy=typeof current==='string'&&('\n\n'+current+'\n\n').includes('\n\n'+value+'\n\n');
    const merged=hasCopy?current:typeof current==='string'&&current&&!('\n\n'+value+'\n\n').includes('\n\n'+current+'\n\n')?current+'\n\n'+value:value;
@@ -115,7 +116,7 @@ export function sharingSnapshot(){return new Promise((resolve,reject)=>{
 
 // Restore in one transaction. Same-name records remain separate. An ID conflict
 // preserves both versions under a repeatable alternate ID, without overwrites.
-const normalizeRestoredAliases=row=>({...row,city:canonicalCity(row.city),cuisine:isBurgerCuisine(row.cuisine)?'Burgers':row.cuisine});
+const normalizeRestoredAliases=row=>({...row,city:canonicalCity(row.city),cuisine:isBurgerCuisine(row.cuisine)?'Burgers':isItalianPizza(row.cuisine)?'Pizza':row.cuisine});
 export async function restoreNotebook(packet){
  const incoming=await backupRecords(packet);
  const result=await new Promise((resolve,reject)=>{
@@ -146,9 +147,29 @@ export async function restoreNotebook(packet){
 
 
 // Records and receipt commit together; readwrite serialization prevents cross-tab duplicates.
-export function mergeDelivery(id,incoming,updateRatings=false){return new Promise((resolve,reject)=>{
+export function mergeDelivery(id,incoming,updateRatings=false,mergePizza=true){return new Promise((resolve,reject)=>{
  const tx=db.transaction(['restaurants','settings'],'readwrite'),records=tx.objectStore('restaurants'),settings=tx.objectStore('settings');let count=0;
- const receipt=settings.get('delivery:'+id);receipt.onsuccess=()=>{if(receipt.result)return;const current=records.getAll();current.onsuccess=()=>{try{const plan=planImport(current.result,incoming),now=new Date().toISOString();for(const row of plan.add)records.put({...row,id:crypto.randomUUID(),createdAt:now,updatedAt:now,assistantNew:true});if(updateRatings){const ratings=new Map(incoming.map(row=>[key(row),row.rating]));for(const row of current.result)if(ratings.has(key(row)))records.put(withVisitStatus({...row,rating:ratings.get(key(row)),updatedAt:now}));}count=plan.add.length;settings.put({key:'delivery:'+id,value:true});}catch{tx.abort();}};};
+ const receipt=settings.get('delivery:'+id);receipt.onsuccess=()=>{if(receipt.result)return;const current=records.getAll();current.onsuccess=()=>{try{
+  const plan=planImport(current.result,incoming),now=new Date().toISOString();
+  for(const row of plan.add)records.put({...row,id:crypto.randomUUID(),createdAt:now,updatedAt:now,assistantNew:true});
+  const updates=new Map(incoming.map(row=>[key(row),row]));
+  for(const row of current.result){
+   if(row.deletedAt)continue;
+   const update=updates.get(key(row));if(!update)continue;
+   const pizza=mergePizza&&canonicalCuisine(row.city,row.cuisine)==='Pizza',explicitVisit=mergePizza&&hasExplicitVisit(update);
+   // Exact name/city/cuisine/address only: never guess which branch to update.
+   // Unrated lists never demote visited Pizza.
+   const rated=update.rating!==null&&update.rating!==undefined&&update.rating!=='';
+   if(!pizza&&!updateRatings&&!explicitVisit)continue;
+   const oldNotes=row.notes||'',newNotes=update.notes||'';
+   const append=(pizza||explicitVisit)&&newNotes&&!('\n\n'+oldNotes+'\n\n').includes('\n\n'+newNotes+'\n\n');
+   records.put(withVisitStatus({...row,cuisine:canonicalCuisine(row.city,row.cuisine),
+    rating:pizza||explicitVisit?(rated?update.rating:row.rating):update.rating,
+    ...(explicitVisit?{tags:[...(row.tags||[]).filter(t=>norm(t)!==norm(VISITED_UNRATED)),VISITED_UNRATED]}:{}),
+    ...(append?{notes:oldNotes?oldNotes+'\n\n'+newNotes:newNotes}:{}),updatedAt:now}));
+  }
+  count=plan.add.length;settings.put({key:'delivery:'+id,value:true});
+ }catch{tx.abort();}};};
  tx.oncomplete=()=>{notebookChanged();resolve(count);};tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Could not save inbox entries.'));
 });}
 

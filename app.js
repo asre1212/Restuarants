@@ -146,7 +146,7 @@ function card(r,trash=false){
   }
  }));
  else actions.append(actionIcon('edit',`Edit ${r.name}`,()=>edit(r)),actionIcon('delete',`Delete ${r.name}`,()=>confirmDelete(r)));
- const badge=node('div',undefined,`rating-badge${r.rating==null?' unrated':''}`);if(r.rating==null){badge.textContent='To try';badge.classList.add('to-try-badge');}else{badge.textContent=String(r.rating);badge.append(node('small',' / 5'));}
+ const badge=node('div',undefined,`rating-badge${r.rating==null?' unrated':''}`);if(r.rating==null){badge.textContent=isToTry(r)?'To try':'Visited · unrated';if(isToTry(r))badge.classList.add('to-try-badge');}else{badge.textContent=String(r.rating);badge.append(node('small',' / 5'));}
  badge.dataset.tone=r.rating==null?'unrated':r.rating>=4?'high':r.rating>=3?'mid':'low';side.append(badge,actions);box.append(body,side);return box;
 }
 // Native selects work on iPhone without relying on datalist/keyboard suggestions.
@@ -325,7 +325,7 @@ $('github-pull').onclick=async()=>{
    const deliveryKey='github:'+packet.id,alreadySaved=await setting('delivery:'+deliveryKey);
    if(packet.recoveredExpired)recoveredExpired++;
    if(!alreadySaved){
-    saved+=await mergeDelivery(deliveryKey,parsed.map(r=>r.value),!packet.recoveredExpired&&packet.packet.updateRatings===true);
+    saved+=await mergeDelivery(deliveryKey,parsed.map(r=>r.value),!packet.recoveredExpired&&packet.packet.updateRatings===true,!packet.recoveredExpired);
     const verified=new Set((await all()).map(key));if(parsed.some(r=>!verified.has(key(r.value))))throw Error('Device storage verification failed. The GitHub file has been kept.');
    }
    const ack=await inbox.request('./api/github/ack',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:packet.id,receipt:packet.receipt,receiptToken:packet.receiptToken})});

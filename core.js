@@ -4,10 +4,14 @@ export const norm = value => String(value ?? '').normalize('NFKC').trim().toLoca
 export const canonicalCity = city => norm(city)==='nyc'?'NYC':city;
 export const isNYC = city => ['nyc','new york','new york city'].includes(norm(city));
 export const isKoreanPocha = cuisine => /^korean\s*(?:[-–—/·›>]|::)\s*pocha$/i.test(String(cuisine ?? '').trim());
+export const isItalianPizza = cuisine => /^italian\s*(?:[-–—/·›>,]|::)\s*pizza$/i.test(String(cuisine ?? '').trim());
 export const isBurgerCuisine = cuisine => ['burger','burgers'].includes(norm(cuisine));
-export const canonicalCuisine = (city,cuisine) => isBurgerCuisine(cuisine)?'Burgers':isNYC(city)&&isKoreanPocha(cuisine)?'Korean / Pocha':cuisine;
+export const canonicalCuisine = (city,cuisine) => isItalianPizza(cuisine)?'Pizza':isBurgerCuisine(cuisine)?'Burgers':isNYC(city)&&isKoreanPocha(cuisine)?'Korean / Pocha':cuisine;
 export const key = r => [r.name,r.city,canonicalCuisine(r.city,r.cuisine),r.address].map(norm).join('\u0000');
-export const isToTry = row => row.rating == null;
+// This durable marker survives older worker sanitizers, which strip plain Visited.
+export const VISITED_UNRATED = 'Visited (unrated)';
+export const hasExplicitVisit = row => (row.tags||[]).some(tag=>norm(tag)===norm(VISITED_UNRATED));
+export const isToTry = row => row.rating == null&&!hasExplicitVisit(row);
 
 
 // Only recognized city names receive a default country. Explicit country wins;
@@ -37,7 +41,7 @@ export function readableNotebook(rows, categoryNotes = {}, exportedAt = new Date
     String(a.name ?? '').localeCompare(String(b.name ?? '')));
   const lines = ['Restaurants — notebook export', `Exported: ${exportedAt}`,
     `Active restaurants: ${active.length}`, `Trash excluded: ${rows.length - active.length}`,
-    'To try means no overall rating is saved. Rated entries are marked Visited.',
+    'To try means no overall rating or explicit visit is saved. Visits can be unrated.',
     'This readable copy is not a restorable backup. Use Export backup (JSON) to restore.', ''];
   const field = (label, value) => {
     const text = String(value ?? '');
@@ -53,7 +57,7 @@ export function readableNotebook(rows, categoryNotes = {}, exportedAt = new Date
     field('Country', row.country);
     field('Cuisine', row.cuisine || '(Not specified)');
     lines.push(`Status: ${isToTry(row) ? 'To try' : 'Visited'}`,
-      `Overall rating: ${isToTry(row) ? 'Not rated' : String(row.rating) + ' / 5'}`);
+      `Overall rating: ${row.rating == null ? 'Not rated' : String(row.rating) + ' / 5'}`);
     if (row.michelinStars > 0) lines.push(`Michelin stars (saved): ${row.michelinStars}`);
     field('Notes', row.notes);
     field('Address', row.address);
