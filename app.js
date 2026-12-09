@@ -133,7 +133,18 @@ function card(r,trash=false){
  body.append(title,node('p',`${r.city} · ${r.cuisine}`,'meta'));if(r.notes)body.append(tastings(r.notes));if(r.address)body.append(node('p',r.address,'meta'));
  if(r.url){const a=node('a','Visit website ↗');a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
  const side=node('div',undefined,'listing-side'),actions=node('div',undefined,'card-actions');
- if(trash)actions.append(button('Restore',async()=>{try{await write([{...r,deletedAt:null,updatedAt:new Date().toISOString()}]);await refresh();renderTrash();toast('Restaurant restored.');}catch(e){fail(e);}}));
+ if(trash)actions.append(button('Restore',async()=>{
+  try{
+   await writeIfCurrent({...r,deletedAt:null,updatedAt:new Date().toISOString()},r);
+   await refresh();renderTrash();toast('Restaurant restored.');
+  }catch(e){
+   if(e.code==='STALE_RECORD'){
+    await refresh().catch(()=>{});renderTrash();
+    const warning=node('p','This restaurant changed. Close Trash and review it before trying again.','error');
+    warning.setAttribute('role','alert');$('trash-list').prepend(warning);
+   }else fail(e);
+  }
+ }));
  else actions.append(actionIcon('edit',`Edit ${r.name}`,()=>edit(r)),actionIcon('delete',`Delete ${r.name}`,()=>confirmDelete(r)));
  const badge=node('div',undefined,`rating-badge${r.rating==null?' unrated':''}`);if(r.rating==null){badge.textContent='To try';badge.classList.add('to-try-badge');}else{badge.textContent=String(r.rating);badge.append(node('small',' / 5'));}
  badge.dataset.tone=r.rating==null?'unrated':r.rating>=4?'high':r.rating>=3?'mid':'low';side.append(badge,actions);box.append(body,side);return box;
