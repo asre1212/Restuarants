@@ -1,3 +1,4 @@
+import './auto-backup.js';
 import {createRestaurantMap} from './map.js';
 import {PAGES_URL,onGitHubPages} from './hosting.js';
 import {startPrivateSharing} from './sharing-ui.js';
@@ -5,11 +6,22 @@ import {startUpdates} from './updates.js';
 import {createInboxClient} from './inbox-client.js';
 import {parseNotebookBackup} from './backup.js';
 import {clean,restaurantCountry,regionRows,isToTry,categoryTree,sortRestaurants,sortMichelin,tastingNotes,key,norm,parseImport,planImport,roundQuarter,readableNotebook,VERSION} from './core.js';
-import {openDB,all,write,setting,mergeDelivery,roundStoredRatings,reconcileVisitStatus,reconcilePochaCategories,categoryNotes,restoreCategoryNotes,notebookBackup,restoreNotebook} from './db.js';
+import {openDB,all,markAssistantSeen,writeIfCurrent,writeReviewedImport,setting,mergeDelivery,roundStoredRatings,reconcileVisitStatus,reconcilePochaCategories,categoryNotes,notebookBackup,restoreNotebook,restoreNotebookVersion} from './db.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const button=(text,action,cls)=>{const b=node('button',text,cls);b.type='button';b.addEventListener('click',action);return b;};
 const categoryNoteDrafts=new Map();
+const autoBackup=window.AutoBackup.create({
+ id:'table-notes-restaurants',name:'Table Notes',
+ read:async()=>{const {exportedAt,...packet}=await notebookBackup();return packet;},
+ validate:packet=>{const checked=parseNotebookBackup(JSON.stringify(packet));if(checked.restaurants.some(r=>!r.id))throw Error('Recovery copy is missing a record ID.');return {format:'restaurant-log-backup',version:1,...checked};},
+ apply:async packet=>{await restoreNotebookVersion(packet);await refresh();return true;}
+});
+$('auto-backup').onclick=()=>autoBackup.open();
+window.addEventListener('notebook-changed',()=>autoBackup.capture());
+// Expansion is for this page session only, never persisted with the notebook.
+const expandedCategories=new Set();
+let renderedCategorySearch=false;
 const pendingCategoryNotes=new Set(),inbox=createInboxClient();
 let checkingInbox=false,privateSharing;
 let collection='us',selectedCountry='',view='list',visitFilter='all';
@@ -32,11 +44,17 @@ $('tools-dialog').addEventListener('click',event=>{
  if(event.target.closest('.tools button'))$('tools-dialog').close();
 },true);
 
-let rows=[],selectedCity='',reviewRows=[],busy=false,toastTimer;
+let rows=[],selectedCity='',reviewRows=[],busy=false,toastTimer,editingSnapshot=null;
 function toast(text){$('status').textContent=text;$('status').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('status').hidden=true,6000);}
 function fail(error){console.error(error);toast('Could not finish: '+error.message);}
 async function refresh(){rows=await all();render();}
 function render(){
+ if(!renderedCategorySearch){
+  for(const detail of $('restaurants').querySelectorAll('details[data-category-key]')){
+   if(detail.open)expandedCategories.add(detail.dataset.categoryKey);
+   else expandedCategories.delete(detail.dataset.categoryKey);
+  }
+ }
  const focused=document.activeElement,focusKey=focused?.dataset?.categoryNote,selection=focusKey?[focused.selectionStart,focused.selectionEnd]:null,openNotes=new Set([...document.querySelectorAll('.category-notes[open]')].map(el=>el.dataset.noteKey));
  const active=rows.filter(r=>!r.deletedAt),cities=[...new Set(active.map(r=>r.city))].sort((a,b)=>a.localeCompare(b));
  $('collection-summary').textContent=active.length?`${active.length} ${active.length===1?'place':'places'} · ${cities.length} ${cities.length===1?'city':'cities'}`:'Your next favorite starts here';
@@ -55,6 +73,7 @@ function render(){
  $('country-help').hidden=!locationScope.some(r=>!restaurantCountry(r));
  for(const [id,values]of [['city-options',cities],['cuisine-options',[...new Set(active.map(r=>r.cuisine))].sort()]]){$(id).replaceChildren(...values.map(v=>{const o=node('option');o.value=v;return o;}));}
  const q=norm($('search').value);
+ renderedCategorySearch=Boolean(q);
  const cuisine=$('map-cuisine').value,cuisines=[...new Set(locationScope.map(r=>r.cuisine))].sort((a,b)=>a.localeCompare(b));
  fillSelect('map-cuisine',cuisines,'All cuisines',cuisines.includes(cuisine)?cuisine:'');
  let found=locationScope.filter(r=>(!q||norm([r.name,r.city,restaurantCountry(r),r.cuisine,r.notes,r.address,...r.tags].join(' ')).includes(q))&&(!$('map-cuisine').value||r.cuisine===$('map-cuisine').value));
@@ -81,7 +100,10 @@ function render(){
  $('backup-notice').hidden=!active.length||!(window.backupDue??true);
 }
 function categorySection(group,depth=0){
- const detail=node('details',undefined,'category'+(depth?' subcategory':''));detail.open=true;const summary=node('summary',group.label);summary.append(node('span',String(group.count),'category-count'));detail.append(summary,categoryNote(group.path));
+ const detail=node('details',undefined,'category'+(depth?' subcategory':''));
+ detail.dataset.categoryKey=JSON.stringify([collection,selectedCountry,selectedCity,...group.path]);
+ detail.open=renderedCategorySearch||expandedCategories.has(detail.dataset.categoryKey);
+ const summary=node('summary',group.label);summary.append(node('span',String(group.count),'category-count'));detail.append(summary,categoryNote(group.path));
  appendListings(detail,sortRestaurants(group.rows,$('sort').value));for(const child of group.children)detail.append(categorySection(child,depth+1));return detail;
 }
 function categoryNote(path){
@@ -103,43 +125,75 @@ function actionIcon(kind,label,action){
 }
 let deleteId=null;
 function confirmDelete(r){deleteId=r.id;$('delete-message').textContent=`Move “${r.name}” to Trash? You can restore it later.`;$('delete-error').textContent='';$('delete-dialog').showModal();$('delete-cancel').focus();}
-$('delete-dialog').addEventListener('close',()=>{deleteId=null;});
-$('delete-confirm').onclick=async()=>{if(!deleteId)return;const id=deleteId;$('delete-confirm').disabled=true;try{const current=(await all()).find(r=>r.id===id);if(current&&!current.deletedAt)await write([{...current,deletedAt:new Date().toISOString(),updatedAt:new Date().toISOString()}]);$('delete-dialog').close();await refresh();toast('Moved to Trash. You can restore it anytime.');}catch(e){$('delete-error').textContent=e.message;}finally{$('delete-confirm').disabled=false;}};
+$('delete-dialog').addEventListener('close',()=>{deleteId=null;if(document.activeElement===document.body)$('view-list').focus();});
+$('delete-confirm').onclick=async()=>{if(!deleteId)return;const id=deleteId;$('delete-confirm').disabled=true;try{const current=(await all()).find(r=>r.id===id);if(current&&!current.deletedAt)await writeIfCurrent({...current,deletedAt:new Date().toISOString(),updatedAt:new Date().toISOString()},current);$('delete-dialog').close();await refresh();toast('Moved to Trash. You can restore it anytime.');}catch(e){if(e.code==='STALE_RECORD')await refresh().catch(()=>{});$('delete-error').textContent=e.code==='STALE_RECORD'?'This restaurant changed while moving it to Trash. Cancel and review it before trying again.':e.message;}finally{$('delete-confirm').disabled=false;}};
 function card(r,trash=false){
  const box=node('article',undefined,'card'),body=node('div',undefined,'card-main'),title=node('div',undefined,'listing-title');title.append(node('h3',r.name));if(isToTry(r))box.classList.add('to-try-card');
  if(r.michelinStars>0){const mark=node('span',undefined,'michelin-badge');mark.setAttribute('aria-label',`${r.michelinStars} Michelin ${r.michelinStars===1?'star':'stars'}`);mark.title=`${r.michelinStars} Michelin ${r.michelinStars===1?'star':'stars'}`;for(let i=0;i<r.michelinStars;i++){const image=node('img');image.src='./icons/michelin-star.png';image.alt='';image.width=24;image.height=26;mark.append(image);}title.append(mark);}
  body.append(title,node('p',`${r.city} · ${r.cuisine}`,'meta'));if(r.notes)body.append(tastings(r.notes));if(r.address)body.append(node('p',r.address,'meta'));
  if(r.url){const a=node('a','Visit website ↗');a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';body.append(a);}
  const side=node('div',undefined,'listing-side'),actions=node('div',undefined,'card-actions');
- if(trash)actions.append(button('Restore',async()=>{try{await write([{...r,deletedAt:null,updatedAt:new Date().toISOString()}]);await refresh();renderTrash();toast('Restaurant restored.');}catch(e){fail(e);}}));
+ if(trash)actions.append(button('Restore',async()=>{
+  try{
+   await writeIfCurrent({...r,deletedAt:null,updatedAt:new Date().toISOString()},r);
+   await refresh();renderTrash();toast('Restaurant restored.');
+  }catch(e){
+   if(e.code==='STALE_RECORD'){
+    await refresh().catch(()=>{});renderTrash();
+    const warning=node('p','This restaurant changed. Close Trash and review it before trying again.','error');
+    warning.setAttribute('role','alert');$('trash-list').prepend(warning);
+   }else fail(e);
+  }
+ }));
  else actions.append(actionIcon('edit',`Edit ${r.name}`,()=>edit(r)),actionIcon('delete',`Delete ${r.name}`,()=>confirmDelete(r)));
  const badge=node('div',undefined,`rating-badge${r.rating==null?' unrated':''}`);if(r.rating==null){badge.textContent=isToTry(r)?'To try':'Visited · unrated';if(isToTry(r))badge.classList.add('to-try-badge');}else{badge.textContent=String(r.rating);badge.append(node('small',' / 5'));}
  badge.dataset.tone=r.rating==null?'unrated':r.rating>=4?'high':r.rating>=3?'mid':'low';side.append(badge,actions);box.append(body,side);return box;
 }
-function edit(r){$('edit-form').reset();$('edit-error').textContent='';$('edit-id').value=r?.id||'';for(const f of ['name','city','country','cuisine','rating','notes','address','url','latitude','longitude'])$(f).value=r?.[f]??(f==='city'?selectedCity:'');$('country').value=r?restaurantCountry(r):'';$('tags').value=(r?.tags||[]).join(', ');$('michelin-enabled').checked=(r?.michelinStars||0)>0;$('michelin-stars').value=String(r?.michelinStars||1);$('michelin-stars').disabled=!$('michelin-enabled').checked;$('editor-title').textContent=r?'Edit restaurant':'Add restaurant';$('editor').showModal();$('name').focus();}
+// Native selects work on iPhone without relying on datalist/keyboard suggestions.
+for(const [id,field] of [['city-picker','city'],['category-picker','cuisine']]){
+ const picker=$(id);
+ picker.onchange=()=>{if(picker.value)$(field).value=picker.value;};
+ $(field).addEventListener('input',()=>{picker.value=[...picker.options].some(o=>o.value===$(field).value)?$(field).value:'';});
+}
+function populateEditorPickers(){
+ const active=rows.filter(r=>!r.deletedAt);
+ for(const [id,field,prompt] of [['city-picker','city','Choose a saved city'],['category-picker','cuisine','Choose a saved category']]){
+  const values=[...new Set(active.map(r=>r[field]).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const picker=$(id);
+  const option=(value,label)=>{const el=node('option',label);el.value=value;return el;};
+  picker.replaceChildren(option('',prompt),...values.map(value=>option(value,value)));
+  picker.hidden=!values.length;
+  picker.value=values.includes($(field).value)?$(field).value:'';
+ }
+}
+function edit(r){editingSnapshot=r?JSON.parse(JSON.stringify(r)):null;$('edit-form').reset();$('edit-error').textContent='';$('edit-id').value=r?.id||'';for(const f of ['name','city','country','cuisine','rating','notes','address','url','latitude','longitude'])$(f).value=r?.[f]??(f==='city'?selectedCity:'');$('country').value=r?restaurantCountry(r):'';$('tags').value=(r?.tags||[]).join(', ');$('michelin-enabled').checked=(r?.michelinStars||0)>0;$('michelin-stars').value=String(r?.michelinStars||1);$('michelin-stars').disabled=!$('michelin-enabled').checked;$('editor-title').textContent=r?'Edit restaurant':'Add restaurant';populateEditorPickers();$('editor').showModal();$('name').focus();}
 $('add').onclick=()=>edit();$('empty-add').onclick=()=>edit();
-$('edit-form').addEventListener('submit',async event=>{event.preventDefault();if(busy)return;try{const raw=Object.fromEntries(['name','city','country','cuisine','rating','notes','address','url','latitude','longitude'].map(f=>[f,$(f).value]));raw.michelinStars=$('michelin-enabled').checked?Number($('michelin-stars').value):0;raw.tags=$('tags').value.split(',').map(t=>t.trim()).filter(Boolean);const value=clean(raw),old=rows.find(r=>r.id===$('edit-id').value),now=new Date().toISOString();busy=true;$('save').disabled=true;await write([{...old,...value,id:old?.id||crypto.randomUUID(),createdAt:old?.createdAt||now,updatedAt:now}]);collection=restaurantCountry(value)==='United States'?'us':'international';selectedCountry='';selectedCity='';await refresh();$('editor').close();toast('Restaurant saved on this device.');maps.locateMissing();}catch(e){$('edit-error').textContent=e.message;}finally{busy=false;$('save').disabled=false;}});
+$('edit-form').addEventListener('submit',async event=>{event.preventDefault();if(busy)return;try{const raw=Object.fromEntries(['name','city','country','cuisine','rating','notes','address','url','latitude','longitude'].map(f=>[f,$(f).value]));raw.michelinStars=$('michelin-enabled').checked?Number($('michelin-stars').value):0;raw.tags=$('tags').value.split(',').map(t=>t.trim()).filter(Boolean);const value=clean(raw),old=editingSnapshot,now=new Date().toISOString();busy=true;$('save').disabled=true;await writeIfCurrent({...old,...value,id:old?.id||crypto.randomUUID(),createdAt:old?.createdAt||now,updatedAt:now},old);collection=restaurantCountry(value)==='United States'?'us':'international';selectedCountry='';selectedCity='';await refresh();$('editor').close();toast('Restaurant saved on this device.');maps.locateMissing();}catch(e){if(e.code==='STALE_RECORD')await refresh().catch(()=>{});$('edit-error').textContent=e.message;}finally{busy=false;$('save').disabled=false;}});
+$('editor').addEventListener('close',()=>{if(document.activeElement===document.body)$('view-list').focus();});
 $('michelin-enabled').onchange=()=>{$('michelin-stars').disabled=!$('michelin-enabled').checked;};
 for(const [id,name]of [['tab-all','us'],['tab-international','international'],['tab-michelin','michelin']])$(id).onclick=()=>{collection=name;selectedCountry='';selectedCity='';$('map-cuisine').value='';render();};
 document.querySelector('.collection-tabs').addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;const buttons=[...document.querySelectorAll('.collection-tabs [role=tab]')],index=buttons.indexOf(e.target);if(index<0)return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length,id=buttons[next].id;buttons[next].click();$(id)?.focus();});
 $('search').oninput=render;$('sort').onchange=render;
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.dataset.close).close();
-function startImport(kind='list'){reviewRows=[];$('import-text').value='';$('import-file').value='';$('default-city').value=selectedCity;$('default-cuisine').value='';$('review').replaceChildren();$('import-actions').hidden=true;$('import-error').textContent='';$('import-title').textContent=kind==='assistant'?'Add from your assistant':kind==='restore'?'Restore or merge a backup':'Bring your list';$('importer').showModal();}
+let importRead=0,transferRead=0;
+function startImport(kind='list'){++importRead;reviewRows=[];$('import-text').value='';$('import-file').value='';$('default-city').value=selectedCity;$('default-cuisine').value='';$('review').replaceChildren();$('import-actions').hidden=true;$('import-error').textContent='';$('import-title').textContent=kind==='assistant'?'Add from your assistant':'Bring your list';$('importer').showModal();}
 $('batch').onclick=()=>startImport();$('empty-import').onclick=()=>startImport();$('assistant').onclick=()=>startImport('assistant');
-$('import-file').onchange=async()=>{const file=$('import-file').files[0];if(!file)return;try{if(file.size>5_000_000)throw Error('Choose a file smaller than 5 MB.');$('import-text').value=await file.text();$('review').replaceChildren();$('import-actions').hidden=true;toast('File loaded. Choose Review import.');}catch(e){$('import-error').textContent=e.message;}};
+$('import-file').onchange=async()=>{const version=++importRead,file=$('import-file').files[0];if(!file)return;try{if(file.size>5_000_000)throw Error('Choose a file smaller than 5 MB.');const text=await file.text();if(version!==importRead||!$('importer').open)return;$('import-text').value=text;$('review').replaceChildren();$('import-actions').hidden=true;toast('File loaded. Choose Review import.');}catch(e){if(version===importRead&&$('importer').open)$('import-error').textContent=e.message;}};
+$('import-text').addEventListener('input',()=>{++importRead;});$('importer').addEventListener('close',()=>{++importRead;});
 $('preview').onclick=()=>{try{reviewRows=parseImport($('import-text').value,{city:$('default-city').value,cuisine:$('default-cuisine').value});if(!reviewRows.length)throw Error('No restaurants found.');$('import-error').textContent='';renderReview();}catch(e){$('import-error').textContent=e.message;$('import-actions').hidden=true;$('review').replaceChildren();}};
 function reviewValues(){const list=[];for(const fieldset of $('review').children){if(!fieldset.querySelector('[data-include]').checked)continue;const raw={...(reviewRows[Number(fieldset.dataset.index)].value.country!==undefined?{country:reviewRows[Number(fieldset.dataset.index)].value.country}:{})};for(const input of fieldset.querySelectorAll('[data-field]'))raw[input.dataset.field]=input.dataset.field==='tags'?input.value.split(';').map(t=>t.trim()).filter(Boolean):input.value;raw.deletedAt=reviewRows[Number(fieldset.dataset.index)].value.deletedAt??null;list.push(clean(raw));}return list;}
 function backupNotesFromInput(){const text=$('import-text').value.trim();if(!text.startsWith('{'))return undefined;const packet=JSON.parse(text);return packet.format==='restaurant-log-backup'?packet.categoryNotes:undefined;}
 function updateSummary(){try{const p=planImport(rows,reviewValues());$('import-summary').textContent=`${p.add.length} new entries · ${p.duplicates} duplicates skipped`;const notes=backupNotesFromInput();const count=notes&&typeof notes==='object'&&!Array.isArray(notes)?Object.keys(notes).length:0;if(count)$('import-summary').textContent+=` · ${count} category notes to merge`;$('commit-import').disabled=p.add.length===0&&!count;$('import-error').textContent='';}catch(e){$('import-summary').textContent='Correct the highlighted row information before saving.';$('commit-import').disabled=true;$('import-error').textContent=e.message;}}
 function renderReview(){$('review').replaceChildren();reviewRows.forEach((row,index)=>{const section=node('section',undefined,'review-row');section.dataset.index=String(index);const includeLabel=node('label',` Include restaurant ${index+1}`),include=node('input');include.type='checkbox';include.checked=true;include.dataset.include='';include.style.width='auto';include.style.display='inline';include.style.minHeight='auto';includeLabel.prepend(include);section.append(includeLabel);if(row.error)section.append(node('p',row.error,'error'));for(const f of ['name','city','cuisine','rating','notes','address','url','tags','michelinStars','latitude','longitude']){const label=node('label',f==='michelinStars'?'Michelin stars (0–3)':f==='rating'?'Rating (0–5, or blank)':f==='tags'?'Tags (separated by semicolons)':f.charAt(0).toUpperCase()+f.slice(1));const input=node(f==='notes'?'textarea':'input');input.dataset.field=f;input.setAttribute('aria-label',`${f} for restaurant ${index+1}`);const v=f==='michelinStars'?(row.value?.[f]??0):row.value?.[f];input.value=f==='tags'?(Array.isArray(v)?v.join('; '):''):(typeof v==='string'||typeof v==='number'?v:'');label.append(input);section.append(label);}if(row.value.deletedAt)section.append(node('p','This entry will be restored into Trash.','hint'));section.addEventListener('input',updateSummary);$('review').append(section);});$('import-actions').hidden=false;updateSummary();}
-$('commit-import').onclick=async()=>{if(busy)return;try{const latest=await all(),p=planImport(latest,reviewValues());busy=true;$('commit-import').disabled=true;await restoreCategoryNotes(backupNotesFromInput());const now=new Date().toISOString();await write(p.add.map(r=>({...r,id:crypto.randomUUID(),createdAt:now,updatedAt:now})));await refresh();$('importer').close();maps.locateMissing();toast(`${p.add.length} restaurants imported. ${p.duplicates} duplicates skipped.`);}catch(e){$('import-error').textContent=e.message;}finally{busy=false;$('commit-import').disabled=false;}};
+$('commit-import').onclick=async()=>{if(busy)return;busy=true;$('commit-import').disabled=true;try{const now=new Date().toISOString(),p=await writeReviewedImport(reviewValues().map(r=>({...r,id:crypto.randomUUID(),createdAt:now,updatedAt:now})),backupNotesFromInput());await refresh();$('importer').close();maps.locateMissing();toast(`${p.added} restaurants imported. ${p.duplicates} duplicates skipped.`);}catch(e){$('import-error').textContent=e.message;}finally{busy=false;$('commit-import').disabled=false;}};
 async function backup(){try{for(const [key,value]of categoryNoteDrafts)await setting(key,value);const data=await notebookBackup();const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download=`restaurants-backup-${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);await setting('lastExport',Date.now());window.backupDue=false;render();toast('Backup prepared. Save the downloaded file somewhere safe.');}catch(e){fail(e);}}
 $('export').onclick=backup;$('backup-top').onclick=backup;
 let transferPacket=null;
-function openTransfer(){transferPacket=null;$('transfer-file').value='';$('transfer-status').textContent='Choose the JSON backup exported from your existing app.';$('transfer-save').disabled=true;$('transfer-dialog').showModal();}
+function openTransfer(){++transferRead;transferPacket=null;$('transfer-file').value='';$('transfer-status').textContent='Choose the JSON backup exported from your existing app.';$('transfer-save').disabled=true;$('transfer-dialog').showModal();}
 $('restore').onclick=openTransfer;$('transfer').onclick=openTransfer;$('transfer-export').onclick=backup;$('pages-link').href=PAGES_URL;
-$('transfer-file').onchange=async()=>{transferPacket=null;$('transfer-save').disabled=true;try{const file=$('transfer-file').files[0];if(!file)return;if(file.size>20_000_000)throw Error('Choose a backup smaller than 20 MB.');transferPacket=parseNotebookBackup(await file.text());const count=transferPacket.restaurants.length,trash=transferPacket.restaurants.filter(r=>r.deletedAt).length;$('transfer-status').textContent=`Ready: ${count} entries (${trash} in Trash), ${Object.keys(transferPacket.categoryNotes).length} category notes. All entries will be retained; existing entries stay intact.`;$('transfer-save').disabled=false;}catch(e){$('transfer-status').textContent=e.message;}};
-$('transfer-save').onclick=async()=>{if(!transferPacket||busy)return;busy=true;$('transfer-save').disabled=true;try{const result=await restoreNotebook(transferPacket);await refresh();$('transfer-status').textContent=`Transfer complete: ${result.added} entries added; ${result.kept} already present.${result.copies?' Conflicting versions were kept as separate entries.':''} Verify your collection before removing the old installation.`;transferPacket=null;toast('Notebook restored. All existing entries were kept.');}catch(e){$('transfer-status').textContent=e.message;$('transfer-save').disabled=false;}finally{busy=false;}};
+$('transfer-file').onchange=async()=>{const version=++transferRead;transferPacket=null;$('transfer-save').disabled=true;try{const file=$('transfer-file').files[0];if(!file)return;if(file.size>20_000_000)throw Error('Choose a backup smaller than 20 MB.');const text=await file.text();if(version!==transferRead||!$('transfer-dialog').open)return;transferPacket=parseNotebookBackup(text);const count=transferPacket.restaurants.length,trash=transferPacket.restaurants.filter(r=>r.deletedAt).length;$('transfer-status').textContent=`Ready: ${count} entries (${trash} in Trash), ${Object.keys(transferPacket.categoryNotes).length} category notes. All entries will be retained; existing entries stay intact.`;$('transfer-save').disabled=false;}catch(e){if(version===transferRead&&$('transfer-dialog').open)$('transfer-status').textContent=e.message;}};
+$('transfer-dialog').addEventListener('close',()=>{++transferRead;transferPacket=null;$('transfer-save').disabled=true;});
+$('transfer-save').onclick=async()=>{if(!transferPacket||busy)return;busy=true;$('transfer-save').disabled=true;try{const result=await restoreNotebook(transferPacket);await refresh();$('transfer-status').textContent=`Transfer complete: ${result.added} entries added; ${result.kept} already present.${result.copies?' Conflicting versions were kept as separate entries.':''}${result.labelWarning?' '+result.labelWarning+' Reopen the app to retry the label update.':''} Verify your collection before removing the old installation.`;transferPacket=null;toast('Notebook restored. All existing entries were kept.');}catch(e){$('transfer-status').textContent=e.message;$('transfer-save').disabled=false;}finally{busy=false;}};
 let textExport=null,textExportRequest=0,textExportBusy=false;
 function textExportControls(disabled){for(const id of ['text-save','text-share','text-copy'])$(id).disabled=disabled;}
 function selectExportText(){const input=$('text-preview');input.focus();input.select();input.setSelectionRange(0,input.value.length);}
@@ -235,7 +289,12 @@ async function checkInbox(){
  finally{checkingInbox=false;$('inbox-check').disabled=false;}
 }
 $('inbox-check').onclick=checkInbox;
-$('assistant-mark-seen').onclick=async()=>{try{await write(rows.filter(r=>r.assistantNew).map(r=>({...r,assistantNew:false})));await refresh();}catch(e){fail(e);}};
+$('assistant-mark-seen').onclick=async()=>{
+ try{await markAssistantSeen(rows.filter(r=>r.assistantNew).map(r=>r.id));}
+ catch(e){fail(e);return;}
+ try{await refresh();}
+ catch{toast('Assistant entries marked as seen. Reload the app to refresh the list.');}
+};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkInbox();});
 window.addEventListener('pageshow',()=>checkInbox());
 for(const dialog of document.querySelectorAll('dialog'))if(dialog.id!=='tools-dialog')dialog.addEventListener('close',()=>checkInbox());
@@ -251,6 +310,7 @@ function tastings(notes){
 
 $('github-pull').onclick=async()=>{
  if(checkingInbox||busy||document.querySelector('dialog[open]')){toast('Finish the open form before pulling.');return;}
+ const previousIds=new Set(rows.map(row=>row.id));
  checkingInbox=true;$('github-pull').disabled=true;$('inbox-check').disabled=true;let saved=0,totalPackets=0,skippedExpired=0,skippedAcknowledged=0,recoveredExpired=0,cursor='';
  try{
   inbox.open();
@@ -274,7 +334,15 @@ $('github-pull').onclick=async()=>{
   cursor=data.nextCursor||'';
   $('inbox-status').textContent=`${saved} new restaurants saved locally · ${totalPackets} deliveries checked${cursor?' · pulling next batch…':''}`;
   }while(cursor);
-  await refresh();collection='all';selectedCity='';visitFilter='all';$('search').value='';render();if(totalPackets)maps.locateMissing();
+  await refresh();
+  if(saved){
+   const delivered=rows.filter(row=>!row.deletedAt&&!previousIds.has(row.id));
+   // Keep an existing collection that shows this delivery, otherwise use its
+   // regional tab. Mixed deliveries remain available through both tabs.
+   if(delivered.length&&!regionRows(delivered,collection).length)collection=delivered.some(row=>restaurantCountry(row)==='United States')?'us':'international';
+   selectedCountry='';selectedCity='';visitFilter='all';view='list';$('search').value='';$('map-cuisine').value='';render();
+  }
+  if(totalPackets)maps.locateMissing();
   inbox.close();
   const message=(totalPackets?`${saved} new restaurants saved locally. Existing entries preserved${recoveredExpired?`; ${recoveredExpired} older deliveries checked for missing entries`:''}. GitHub deletion acknowledged; cleanup is scheduled.`:`No new GitHub lists waiting. ${rows.filter(r=>!r.deletedAt).length} restaurants on this device.`)+(skippedExpired?` ${skippedExpired} expired deliveries skipped; ask your assistant to resend if needed.`:'')+(skippedAcknowledged?` ${skippedAcknowledged} previously acknowledged deliveries skipped.`:'');$('inbox-status').textContent=message;toast(message);
  }catch(e){await refresh().catch(()=>{});$('inbox-status').textContent=e.message;toast(e.message);}
