@@ -289,7 +289,12 @@ async function checkInbox(){
  finally{checkingInbox=false;$('inbox-check').disabled=false;}
 }
 $('inbox-check').onclick=checkInbox;
-$('assistant-mark-seen').onclick=async()=>{try{await markAssistantSeen(rows.filter(r=>r.assistantNew).map(r=>r.id));await refresh();}catch(e){fail(e);}};
+$('assistant-mark-seen').onclick=async()=>{
+ try{await markAssistantSeen(rows.filter(r=>r.assistantNew).map(r=>r.id));}
+ catch(e){fail(e);return;}
+ try{await refresh();}
+ catch{toast('Assistant entries marked as seen. Reload the app to refresh the list.');}
+};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkInbox();});
 window.addEventListener('pageshow',()=>checkInbox());
 for(const dialog of document.querySelectorAll('dialog'))if(dialog.id!=='tools-dialog')dialog.addEventListener('close',()=>checkInbox());

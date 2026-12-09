@@ -38,6 +38,8 @@ its intended policy.
   dialog. The newer record remains unchanged.
 - A failed acknowledgement transaction changes neither records nor badges. The
   normal status reports the failure; retry after the temporary problem clears.
+  If acknowledgement commits but list refresh fails, report that entries were
+  marked as seen and ask for reload; do not describe the saved write as failed.
 - Current automatic-backup files verify their raw payload digest before adapter
   normalization or confirmation. File-choice tokens discard obsolete pre-apply
   reads/errors; they do not cancel an accepted notebook write.
