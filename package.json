@@ -26,7 +26,8 @@
     "test:restore-order:browser": "npm run build:pages && node tests/restore-digest-order-browser.cjs",
     "test:delete:browser": "npm run build:pages && node tests/delete-concurrency-browser.cjs",
     "test:narrow:browser": "npm run build:pages && node tests/narrow-flows-browser.cjs",
-    "test:trash:browser": "npm run build:pages && node tests/trash-restore-browser.cjs"
+    "test:trash:browser": "npm run build:pages && node tests/trash-restore-browser.cjs",
+    "test:mark-seen:browser": "npm run build:pages && node tests/mark-seen-browser.cjs"
   },
   "devDependencies": {
     "fake-indexeddb": "6.2.5",

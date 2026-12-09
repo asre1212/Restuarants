@@ -65,6 +65,18 @@ export function write(rows,notes){return commitRows(rows,notes);}
 export function writeReviewedImport(rows,notes){return commitRows(rows,notes,true);}
 export function writeIfCurrent(row,expected){return commitRows([row],undefined,false,expected);}
 
+// Acknowledge only known delivery IDs; never write a stale whole-record copy.
+export function markAssistantSeen(ids){return new Promise((resolve,reject)=>{
+ const tx=db.transaction('restaurants','readwrite'),store=tx.objectStore('restaurants');
+ for(const id of new Set(ids)){
+  const selected=store.get(id);
+  selected.onsuccess=()=>{const current=selected.result;if(current?.assistantNew)store.put({...current,assistantNew:false});};
+ }
+ tx.oncomplete=()=>{notebookChanged();resolve();};
+ tx.onerror=()=>reject(tx.error||Error('Could not mark assistant entries as seen.'));
+ tx.onabort=()=>reject(tx.error||Error('Could not mark assistant entries as seen.'));
+});}
+
 export function setting(key,value){return new Promise((resolve,reject)=>{const tx=db.transaction('settings',value===undefined?'readonly':'readwrite');const store=tx.objectStore('settings');const r=value===undefined?store.get(key):store.put({key,value});let result;r.onsuccess=()=>{result=r.result?.value;};tx.oncomplete=()=>{if(value!==undefined&&key.startsWith('category-note:'))notebookChanged();resolve(result);};tx.onerror=()=>reject(tx.error||Error('Could not save setting.'));tx.onabort=()=>reject(tx.error||Error('Could not save setting.'));});}
 
 export function notebookBackup(){return new Promise((resolve,reject)=>{

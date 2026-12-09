@@ -6,7 +6,7 @@ import {startUpdates} from './updates.js';
 import {createInboxClient} from './inbox-client.js';
 import {parseNotebookBackup} from './backup.js';
 import {clean,restaurantCountry,regionRows,isToTry,categoryTree,sortRestaurants,sortMichelin,tastingNotes,key,norm,parseImport,planImport,roundQuarter,readableNotebook,VERSION} from './core.js';
-import {openDB,all,write,writeIfCurrent,writeReviewedImport,setting,mergeDelivery,roundStoredRatings,reconcileVisitStatus,reconcilePochaCategories,categoryNotes,notebookBackup,restoreNotebook,restoreNotebookVersion} from './db.js';
+import {openDB,all,markAssistantSeen,writeIfCurrent,writeReviewedImport,setting,mergeDelivery,roundStoredRatings,reconcileVisitStatus,reconcilePochaCategories,categoryNotes,notebookBackup,restoreNotebook,restoreNotebookVersion} from './db.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const button=(text,action,cls)=>{const b=node('button',text,cls);b.type='button';b.addEventListener('click',action);return b;};
@@ -289,7 +289,7 @@ async function checkInbox(){
  finally{checkingInbox=false;$('inbox-check').disabled=false;}
 }
 $('inbox-check').onclick=checkInbox;
-$('assistant-mark-seen').onclick=async()=>{try{await write(rows.filter(r=>r.assistantNew).map(r=>({...r,assistantNew:false})));await refresh();}catch(e){fail(e);}};
+$('assistant-mark-seen').onclick=async()=>{try{await markAssistantSeen(rows.filter(r=>r.assistantNew).map(r=>r.id));await refresh();}catch(e){fail(e);}};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkInbox();});
 window.addEventListener('pageshow',()=>checkInbox());
 for(const dialog of document.querySelectorAll('dialog'))if(dialog.id!=='tools-dialog')dialog.addEventListener('close',()=>checkInbox());
