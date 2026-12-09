@@ -6,7 +6,7 @@
   function create({id,name,read,validate,apply}){
     if(!/^[a-z0-9-]+$/.test(id)||[read,validate,apply].some(x=>typeof x!=='function'))throw Error('Invalid Auto Backup adapter.');
     const available=typeof w.showDirectoryPicker==='function'&&!!w.indexedDB&&!!w.crypto?.subtle;
-    let panel,config=null,opening,issue='',queue=Promise.resolve(),renderId=0;
+    let panel,config=null,opening,issue='',queue=Promise.resolve(),renderId=0,restoreRead=0;
     function settings(action){
       return new Promise((resolve,reject)=>{
         if(!available)return resolve(null);
@@ -121,15 +121,19 @@
       }catch(e){issue=e.message||'Could not reconnect the folder.';}
       await render();
     }
-    async function restore(item){
+    async function restore(item,readId){
       try{
         const data=await unpack(item);
+        if(readId!==undefined&&(readId!==restoreRead||!panel?.open))return;
         if(!w.confirm('Restore '+name+' from this file? It may replace the data this backup covers.'))return;
         const ok=await apply(data);if(ok===false)throw Error('Restore did not complete successfully.');
         issue='';const copied=await capture(),followUp=issue;
         issue='Backup restored.'+(!copied&&followUp?' Auto Backup: '+followUp:'');
-      }catch(e){issue=e.message||'Could not restore this file.';}
-      await render();
+      }catch(e){
+        if(readId!==undefined&&(readId!==restoreRead||!panel?.open))return;
+        issue=e.message||'Could not restore this file.';
+      }
+      if(readId===undefined||(readId===restoreRead&&panel?.open))await render();
     }
     function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.style.cssText='border:1px solid #7b858e;border-radius:.4rem;padding:.5rem .7rem;margin:.15rem;background:ButtonFace;color:ButtonText;font:inherit;min-height:2.75rem';return b;}
     function paragraph(value){const p=document.createElement('p');p.textContent=value;return p;}
@@ -159,13 +163,15 @@
       if(rid!==renderId||!panel.open)return;
       const status=paragraph(issue);status.setAttribute('role','status');
       const input=document.createElement('input');input.type='file';input.accept='.json,application/json';input.hidden=true;
-      input.onchange=async()=>{try{const f=input.files?.[0];if(!f)return;if(f.size>150_000_000)throw Error('This recovery file is too large.');await restore(JSON.parse(await f.text()));}catch(e){issue=e.message;await render();}};
+      input.onchange=async()=>{const readId=++restoreRead;try{const f=input.files?.[0];if(!f)return;if(f.size>150_000_000)throw Error('This recovery file is too large.');const text=await f.text();if(readId!==restoreRead||!panel?.open)return;await restore(JSON.parse(text),readId);}catch(e){if(readId===restoreRead&&panel?.open){issue=e.message;await render();}}};
       panel.replaceChildren(...rows,input,button('Restore Auto Backup file',()=>input.click()),button('Close',()=>panel.close()),status);
     }
     function open(){
+      ++restoreRead;
       if(!panel){
         panel=document.createElement('dialog');panel.setAttribute('aria-label','Auto Backup');
         panel.style.cssText='box-sizing:border-box;font:16px/1.4 system-ui;width:min(28rem,calc(100% - 2rem));max-height:85vh;overflow:auto;padding:1rem;background:Canvas;color:CanvasText;border:1px solid #7b858e;border-radius:.65rem';
+        panel.addEventListener('close',()=>{++restoreRead;});
         document.body.append(panel);
       }
       if(!panel.open)panel.showModal();render();

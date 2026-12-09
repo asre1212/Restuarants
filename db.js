@@ -29,7 +29,7 @@ export async function openDB(){return new Promise((resolve,reject)=>{const reque
 export function all(){return new Promise((resolve,reject)=>{const r=db.transaction('restaurants').objectStore('restaurants').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 // Reviewed-import records and their notes share one transaction. Regular writes
 // retain their existing one-store behavior and never replace unrelated settings.
-function commitRows(rows,notes,mergeOnly=false){return new Promise((resolve,reject)=>{
+function commitRows(rows,notes,mergeOnly=false,expected){return new Promise((resolve,reject)=>{
  validateCategoryNotes(notes);
  const tx=db.transaction(notes===undefined?'restaurants':['restaurants','settings'],'readwrite'),store=tx.objectStore('restaurants');
  const normalized=rows.map(row=>withVisitStatus({...row,city:canonicalCity(row.city),cuisine:canonicalCuisine(row.city,row.cuisine),rating:roundQuarter(row.rating)}));let result;
@@ -40,6 +40,12 @@ function commitRows(rows,notes,mergeOnly=false){return new Promise((resolve,reje
    const identities=new Set(current.result.map(key));let added=0,duplicates=0;
    for(const row of normalized){const identity=key(row);if(identities.has(identity)){duplicates++;continue;}store.put(row);identities.add(identity);added++;}
    result={added,duplicates};
+  }catch(error){try{tx.abort();}catch{}reject(error);}};
+ }else if(expected!==undefined){
+  const selected=store.get(normalized[0].id);selected.onsuccess=()=>{try{
+   const current=selected.result;
+   if(expected===null?current!==undefined:!current||stableRecord(current)!==stableRecord(expected))throw Object.assign(Error('This restaurant changed or was removed. Your draft has not been saved. Close this editor and reopen the restaurant before trying again.'),{code:'STALE_RECORD'});
+   store.put(normalized[0]);
   }catch(error){try{tx.abort();}catch{}reject(error);}};
  }else for(const row of normalized)store.put(row);
  if(notes!==undefined){
@@ -57,6 +63,7 @@ function commitRows(rows,notes,mergeOnly=false){return new Promise((resolve,reje
 
 export function write(rows,notes){return commitRows(rows,notes);}
 export function writeReviewedImport(rows,notes){return commitRows(rows,notes,true);}
+export function writeIfCurrent(row,expected){return commitRows([row],undefined,false,expected);}
 
 export function setting(key,value){return new Promise((resolve,reject)=>{const tx=db.transaction('settings',value===undefined?'readonly':'readwrite');const store=tx.objectStore('settings');const r=value===undefined?store.get(key):store.put({key,value});let result;r.onsuccess=()=>{result=r.result?.value;};tx.oncomplete=()=>{if(value!==undefined&&key.startsWith('category-note:'))notebookChanged();resolve(result);};tx.onerror=()=>reject(tx.error||Error('Could not save setting.'));tx.onabort=()=>reject(tx.error||Error('Could not save setting.'));});}
 
