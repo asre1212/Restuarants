@@ -88,3 +88,11 @@ test('unverified or foreign folder slots are never overwritten and never applied
   }
  }finally{h.dom.window.close();}
 });
+test('a successful recovery remains explicit if only external-folder metadata fails afterwards',async()=>{
+ const h=harness();try{
+  await h.ready();await h.button('Choose backup folder').onclick();const before=[...h.dir.files],writes=h.dir.writes.length;
+  h.w.indexedDB.open=()=>{const request={error:Error('Synthetic metadata unavailable')};queueMicrotask(()=>request.onerror());return request;};
+  await h.button('Restore most recent').onclick();assert.equal(h.applies,1);assert.deepEqual([...h.dir.files],before);assert.equal(h.dir.writes.length,writes);
+  assert.match(h.w.document.querySelector('[role="status"]').textContent,/^Backup restored\. Auto Backup: Synthetic metadata unavailable/);
+ }finally{h.dom.window.close();}
+});

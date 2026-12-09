@@ -37,3 +37,11 @@ test('aborted settings and backup reads reject Error without changing saved data
   assert.deepEqual(await snapshot(),before);
  }finally{db.close();}
 });
+test('a committed native merge returns its counts and a warning if only follow-up labels fail',async()=>{
+ const db=await fixture();try{
+  const transaction=db.transaction.bind(db);let matches=0;db.transaction=(...args)=>{const tx=transaction(...args);if(args[1]==='readwrite'&&Array.isArray(args[0])&&args[0].includes('restaurants')&&args[0].includes('settings')&&++matches===2){db.transaction=transaction;queueMicrotask(()=>tx.abort());}return tx;};
+  const packet=parseNotebookBackup(JSON.stringify({format:'restaurant-log-backup',version:1,restaurants:[row('post-commit')]})),result=await restoreNotebook(packet);
+  assert.equal(result.added,1);assert.match(result.labelWarning,/Could not update saved city and category labels/);assert.ok((await all()).some(row=>row.id==='post-commit'));
+  const retried=await restoreNotebook(packet);assert.equal(retried.added,0);assert.equal(retried.labelWarning,undefined);assert.equal((await all()).length,2);
+ }finally{db.close();}
+});
