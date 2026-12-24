@@ -7,7 +7,7 @@
   --soft: #eeece5;
   --ink: #263d35;
   --text: #292e29;
-  --muted: #6c7167;
+  --muted: #555e55;
   --line: #dfdfd5;
   --accent: #8a633b;
   --green: #2d5849;
@@ -221,33 +221,51 @@ body[data-view=map] .section-heading { margin-top: 20px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
 
-/* One compact filter row; search and visit filters expand only when needed. */
-.filter-bar { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; }
-.filter-dropdown { position: relative; flex: 0 0 auto; }
-.filter-dropdown > summary { display: flex; align-items: center; gap: 5px; list-style: none; min-height: 44px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font-size: .78rem; cursor: pointer; white-space: nowrap; }
-.filter-dropdown > summary::-webkit-details-marker { display: none; }
-.filter-dropdown > summary::after { content: ''; width: 5px; height: 5px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); margin: -3px 2px 0 3px; }
-.filter-dropdown[open] > summary { background: var(--green-soft); border-color: #becdb7; }
-.filter-dropdown[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
-.filter-dropdown summary svg { width: 16px; height: 16px; }
-#filter-count { border-radius: 12px; padding: 1px 5px; font-size: .7rem; color: white; background: var(--green); }
-.filter-panel { position: absolute; z-index: 21; top: calc(100% + 6px); left: 0; width: min(360px, calc(100vw - 44px)); padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 10px 30px #233d3524; }
-.filter-panel .search { display: block; }
-.filter-panel .search input { min-height: 44px; padding-block: 10px; }
-.filter-panel .search svg { top: 13px; }
-.filter-bar > label { flex: 1 1 0; min-width: 0; max-width: 210px; }
-.filter-bar select { margin: 0; min-height: 44px; font-size: .78rem; padding: 7px 3px; background: transparent; border-color: transparent; text-overflow: ellipsis; }
 .tools #backup-notice { grid-column: 1/-1; margin: 0; padding: 9px 11px; line-height: 1.45; }
 .tools #backup-notice button { min-height: 44px; padding: 7px 10px; }
 
-.location-filters { display: flex; gap: 6px; margin: 0 0 5px; }
-.location-filters label { flex: 1; min-width: 0; max-width: 280px; }
-.location-filters select { font-size: .8rem; min-height: 44px; margin: 0; padding: 7px 10px; }
-#country-help { margin: 0 0 8px; }
-.filter-bar { gap: 4px; }
-.filter-bar > label { max-width: 180px; }
-.filter-dropdown > summary { padding-inline: 7px; font-size: .74rem; gap: 3px; }
-.filter-dropdown summary svg { width: 14px; height: 14px; }
-.filter-bar select { font-size: .74rem; padding-inline: 0; }
-.collection-tabs { overflow: visible; flex-wrap: wrap; }
-@media(max-width:360px){.filter-dropdown summary svg{display:none;}.filter-dropdown > summary{padding-inline:5px;}.filter-bar{gap:2px;}.filter-bar select{font-size:.7rem;}}
+/* Keep the query visible while narrowing the collection. */
+html { scroll-padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+.collection-tabs { overflow: visible; flex-wrap: wrap; margin-right: 0; padding-right: 0; }
+.filter-bar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: start; margin-bottom: 12px; }
+.search { min-width: 0; }
+.search input { padding: 9px 6px 9px 34px; min-height: 44px; }
+.search svg { top: 13px; left: 10px; width: 17px; height: 17px; color: var(--muted); }
+.filter-dropdown { display: contents; }
+.filter-dropdown summary { display: flex; gap: 5px; align-items: center; min-height: 44px; padding: 8px 10px; cursor: pointer; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--green); font-size: .86rem; }
+.filter-dropdown summary::-webkit-details-marker { display: none; }
+.filter-dropdown[open] summary { background: var(--green-soft); }
+.filter-dropdown svg { width: 17px; }
+#filter-count { background: var(--green); color: white; border-radius: 50%; padding: 1px 6px; }
+.filter-dropdown::details-content, .criteria { grid-column: 1/-1; }
+.filter-panel { grid-column: 1/-1; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding: 12px; background: var(--green-soft); border-radius: 14px; }
+.filter-panel label { min-width: 0; color: var(--ink); }
+.filter-panel select { margin-top: 4px; font-size: 16px; padding: 6px; min-height: 44px; text-overflow: ellipsis; }
+.criteria { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: .84rem; color: var(--green); }
+.criteria button { flex-shrink: 0; padding: 6px 10px; color: var(--green); }
+.criteria span, .section-heading h2, .category summary, .results, .card-main { overflow-wrap: anywhere; min-width: 0; }
+.no-results { padding: 18px; background: var(--surface); border-radius: 14px; }
+#visited-label { min-height: 44px; }
+.card-actions .listing-icon { width: 44px; min-width: 44px; }
+.tasting-notes > summary, .category-notes > summary { min-height: 44px; padding-block: 12px; font-size: .82rem; }
+@media(max-width: 360px) {
+ .filter-dropdown svg { display: none; }
+ .filter-panel { padding: 8px; gap: 6px; }
+ .collection-tabs button { padding-inline: 7px; }
+}
+@media(min-width: 760px) {
+ .workspace { display: grid; grid-template-columns: clamp(232px,26vw,300px) minmax(0,1fr); gap: 24px; align-items: start; }
+ .filter-bar { grid-template-columns: minmax(0,1fr); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 14px; gap: 14px; }
+ .filter-dropdown summary { display: none; }
+ .filter-panel { grid-template-columns: minmax(0,1fr); background: transparent; padding: 0; }
+ .filter-panel select { padding-inline: 10px; background: var(--paper); }
+ .section-heading { margin-top: 0; }
+ .app-header, main { max-width: 1250px; }
+}
+@media(min-width: 760px) and (min-height: 800px) {
+ .filter-bar { position: sticky; top: 16px; }
+}
+@media(min-width: 1100px) {
+ #restaurants { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 14px; align-items: start; }
+ #restaurants > :only-child, #restaurants > .to-try-section, .no-results { grid-column: 1/-1; }
+}

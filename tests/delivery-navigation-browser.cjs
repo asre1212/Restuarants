@@ -24,6 +24,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
    // Seed existing records/settings locally, without any remote journal access.
    await page.evaluate(async()=>{const db=await import('./db.js');await db.write([{id:'existing-us',name:'Synthetic saved US',city:'NYC',cuisine:'Bakery',rating:4,notes:'Keep original notes',tags:[]},{id:'existing-intl',name:'Synthetic saved international',city:'Paris',cuisine:'Bakery',rating:4,notes:'Keep international notes',tags:[]}]);await db.setting('delivery:github:older-synthetic',true);});
    await page.reload();await page.locator('#'+scenario.start).click();
+   await page.locator('#filter-dropdown summary').click();
    await page.locator('#map-cuisine').selectOption('Bakery');await page.locator('#visit-filter').selectOption('visited');
    if(scenario.start==='tab-international')await page.locator('#country-filter').selectOption('France');
    await page.locator('#city-filter').selectOption(scenario.start==='tab-international'?'Paris':'NYC');
@@ -47,6 +48,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
     await page.locator('#restaurants .card h3').filter({hasText:name}).waitFor({state:'visible'});
    }
    // A retry and empty pull must keep the selected collection and current filters.
+   await page.locator('#filter-dropdown summary').click();
    await page.locator('#map-cuisine').selectOption('French');const selected=await page.locator('.collection-tabs [aria-selected=true]').getAttribute('id');
    await pull();assert.deepEqual(await state(),saved,'receipt retry must not duplicate or replace notebook entries');assert.equal(acks.length,2);assert.equal(await page.locator('.collection-tabs [aria-selected=true]').getAttribute('id'),selected);assert.equal(await page.locator('#map-cuisine').inputValue(),'French');
    packets=[];await pull();assert.deepEqual(await state(),saved);assert.equal(await page.locator('.collection-tabs [aria-selected=true]').getAttribute('id'),selected);assert.equal(await page.locator('#map-cuisine').inputValue(),'French');

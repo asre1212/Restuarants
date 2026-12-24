@@ -124,7 +124,7 @@ Each listing has a Michelin checkbox and a 1–3 star selector; the editor has t
 
 ## Tasting notes
 
-Enter one food or drink score per line, for example `Burger — 4.75/5. Ask for relish on the side.` Explicit `/5` and `:5` scores render as a compact tasting list with comments. General notes remain separate. Dish scores are never averaged into an overall restaurant rating, and the raw notes are retained in local storage and backups.
+Enter one food or drink score per line, for example `Burger — 4.75/5. Ask for relish on the side.` Explicit `/5` and `:5` scores render as a compact tasting list with comments. General notes remain separate. With a blank overall rating, choose **Use dish average** to apply the rounded mean explicitly, and the raw notes are retained in local storage and backups.
 
 ## Force pull from GitHub
 
@@ -177,14 +177,14 @@ Online restaurant-app references were also reviewed:
 | [Mapstr](https://en.mapstr.com/) | Saved-place collections and consistent filters across list and map |
 | [The Infatuation](https://www.theinfatuation.com/mobile-apps) | Prominent search, cuisine filtering, and a clear list/map switch |
 
-The visit filters use the notebook's existing classification: a saved rating, including zero, is Visited; an unrated entry is To try. They combine with city, cuisine, search, and Michelin filters without changing records. No third-party branding, photos, or screenshots are bundled.
+The visit filters use the notebook's existing classification: a saved rating (including zero) or **Visited without a rating** counts as Visited. Other unrated entries are To try. They combine with city, cuisine, search, and Michelin filters without changing records. No third-party branding, photos, or screenshots are bundled.
 
 ### Skip unmapped locations
 In **Map → Review unmapped**, **Use this location** saves the coordinates and keeps the dialog open on the next unresolved restaurant, preserving any skips in the current pass. **Skip for now** opens the next unresolved restaurant without changing its saved details or coordinates. Skipping works while a lookup is loading or after an error. At the end, the dialog closes with a summary; start Review unmapped again to revisit skipped places. Late lookup results cannot replace the next restaurant’s review.
 
 ### Compact navigation — November 2026
 
-Collections are US, International, and Michelin. City selectors replace the city-tab list; International and Michelin also offer country selectors. Search opens from Filter, while sort, cuisine and All visits / Visited / To try share one compact row. The backup reminder lives in Tools → Export & transfer. Typography, list rows, headings and spacing are smaller; editing fields retain 16px text.
+Collections are US, International, and Michelin. City selectors replace the city-tab list; International and Michelin also offer country selectors. Search stays visible beside Filters on phones. Wider screens keep the filters open beside the results. Clear all resets the query, location, cuisine, visit status and sort within the current collection. The backup reminder lives in Tools → Export & transfer. Typography, list rows, headings and spacing are smaller; editing fields retain 16px text.
 
 Recognized cities use display-only country defaults. Optional Country in the restaurant editor overrides the default and survives JSON/CSV import and backup. Unknown cities remain reachable in both regional collections, labelled as needing a country; International offers Country not set. Navigation never rewrites or deletes saved entries. Filters apply equally to the list and map, while exports still include the entire notebook.
 
