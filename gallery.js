@@ -1,3 +1,4 @@
+import {createVenuePhotos} from './venue-photos.js';
 import artwork from './cuisines.js';
 import {canonicalCuisine, isKoreanPocha, isToTry, norm, sortRestaurants} from './core.js';
 
@@ -38,6 +39,7 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
   const pane = $('reading-pane'), dialog = $('place-dialog'), layout = $('layout');
   let selected, displayed = [], grouped = false;
   const tiles = new Map();
+  const photos = createVenuePhotos($);
 
   layout.onclick = () => { grouped = !grouped; render(); };
   function detail(row) {
@@ -57,7 +59,12 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
     const status = isToTry(row) ? 'To try' : row.rating == null ? 'Visited · unrated' : 'Visited';
     const meta = [row.cuisine, status];
     if (row.michelinStars) meta.push(row.michelinStars + ' Michelin ' + (row.michelinStars === 1 ? 'star' : 'stars'));
-    content.append(header, sketch(row), heading, node('p', meta.join(' · '), 'place-meta'));
+    const frame = node('div', undefined, 'venue-frame');
+    frame.append(sketch(row));
+    const figure = node('div');
+    figure.append(frame);
+    photos.watch(frame,figure,row,true);
+    content.append(header, figure, heading, node('p', meta.join(' · '), 'place-meta'));
     if (row.notes) {
       const notes = tastings(row.notes);
       notes.open = true;
@@ -129,7 +136,8 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
   }
   wide?.addEventListener('change', adapt);
 
-  return function draw(found, collection, view) {
+  return function draw(found, collection, view, rows = found) {
+    photos.reset(rows);
     const active = view === 'list' && !grouped;
     layout.hidden = view !== 'list';
     layout.title = grouped ? 'Show gallery' : 'Browse by cuisine and edit category notes';
@@ -161,6 +169,7 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
         const meta = node('p', row.cuisine + ' · ' + row.city);
         open.setAttribute('aria-label', [row.name, meta.textContent, score, row.michelinStars ? row.michelinStars+' Michelin stars' : ''].filter(Boolean).join(', '));
         item.append(heading, meta);
+        photos.watch(art,item,row);
         tiles.set(row.id, open);
         fragment.append(item);
       }
