@@ -55,8 +55,10 @@ test('anonymous bounded requests reject oversized photos and respect server back
 });
 test('independent cache bounds count and bytes, retries misses and clears',async()=>{
   const put=(key,size)=>cache('save',{key,created:key,photo:size?{blob:new Blob([new Uint8Array(size)])}:null});
+  await put(0,100);
   for(let i=1;i<=81;i++)await put(i);
-  assert.equal(await cache('read',1),undefined);
+  assert.ok((await cache('read',0)).photo);
+  assert.ok(await cache('read',1));
   assert.ok(await cache('read',2));
   await put(82,PHOTO_LIMIT+1);
   assert.equal(await cache('read',82),undefined);
@@ -67,4 +69,26 @@ test('independent cache bounds count and bytes, retries misses and clears',async
   assert.ok(await cache('read',109));
   await cache('clear');
   assert.equal(await cache('read',109),undefined);
+});
+test('NYC accepts verified borough identifiers, aliases and specialist restaurant types',()=>{
+  const named = {...entity,...label('Table One Pizza'),aliases:{en:[{value:'Table One'}]},
+    claims:{...claims,P31:claim({id:'Q1501212'}),P131:claim({id:'Q11299'})}};
+  const evidence=venueEvidence(named,venue);
+  assert.ok(evidence);
+  assert.ok(sameLocation(evidence,{...locations,Q11299:label('Manhattan')},venue));
+  assert.ok(!sameLocation(evidence,{...locations,Q11299:label('Boston')},venue));
+  assert.ok(!sameLocation(evidence,{...locations,Q11299:label('Manhattan')},{...venue,place:'brooklyn'}));
+  assert.equal(venueEvidence({...named,aliases:{}},venue),null);
+});
+test('a brand needs local branch evidence and cannot borrow another location',async()=>{
+  const {nearBranch}=await import('../venue-source.js');
+  const point={latitude:40.73,longitude:-74};
+  assert.ok(!nearBranch(venue,point));
+  assert.ok(nearBranch({...venue,...point},point));
+  assert.ok(!nearBranch({...venue,...point,latitude:40.74},point));
+});
+test('a missing result stays a miss, API overload is a temporary failure',async()=>{
+  const replies=[{search:[]},{entities:{'-1':{missing:''}}}];
+  assert.equal(await lookup(venue,null,async()=>Response.json(replies.shift())),null);
+  await assert.rejects(lookup(venue,null,async()=>Response.json({error:{code:'cirrussearch-too-busy-error'}})),{retry:60});
 });

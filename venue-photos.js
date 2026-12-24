@@ -1,4 +1,5 @@
-import {identity, lookup, PHOTO_TTL, MISS_TTL, PHOTO_LIMIT} from './venue-source.js';
+import {personalPhotos} from './personal-photo.js';
+import {identity, nearBranch, lookup, PHOTO_TTL, MISS_TTL, PHOTO_LIMIT} from './venue-source.js';
 
 const preference = 'restaurants.photos.v1';
 const storeName = 'thumbnails';
@@ -16,7 +17,7 @@ function database() {
 export async function cache(action, value) {
   const db = await database();
   return new Promise((resolve,reject)=>{
-    const tx = db.transaction(storeName,action === 'read' ? 'readonly' : 'readwrite');
+    const tx = db.transaction(storeName,['read','summary'].includes(action) ? 'readonly' : 'readwrite');
     const store = tx.objectStore(storeName);
     let result;
     tx.oncomplete = () => resolve(result);
@@ -29,15 +30,26 @@ export async function cache(action, value) {
       const request = store.getAll();
       request.onsuccess = () => {
         const rows = request.result.sort((a,b)=>a.created-b.created);
+        if (action === 'summary') {
+          result = rows.map(({key,expires,photo,revision})=>[key,{expires,
+            state:photo?'found':photo===null?'missing':'failed',revision}]);
+          return;
+        }
         if (action === 'retry') {
           for (const row of rows) if (!row.photo) store.delete(row.key);
           return;
         }
         if (action !== 'save' || value.photo?.blob.size > PHOTO_LIMIT) return;
-        let bytes = value.photo?.blob.size || 0, count = 1;
+        // Missing images must never push usable offline photos out.
+        let bytes = value.photo?.blob.size || 0, count = value.photo ? 1 : 0;
+        let misses = value.photo ? 0 : 1;
         for (const row of rows.reverse()) {
           if (row.key === value.key) continue;
-          const size = row.photo?.blob.size || 0;
+          if (!row.photo) {
+            if (++misses > 1500) store.delete(row.key);
+            continue;
+          }
+          const size = row.photo.blob.size;
           if (count >= 80 || bytes+size > 12000000) store.delete(row.key);
           else { bytes += size; count++; }
         }
@@ -63,6 +75,10 @@ function show(target,photo) {
   image.onload = () => {
     URL.revokeObjectURL(url);
     if (target.image !== image || !target.frame.isConnected) return;
+    if (photo.local) {
+      target.frame.append(image);
+      return;
+    }
     const link = (label,href) => {
       const a = document.createElement('a');
       a.textContent = label;
@@ -86,44 +102,117 @@ function show(target,photo) {
 
 export function createVenuePhotos($) {
   const toggle = $('venue-photos'), status = $('photo-status');
-  const targets = new Map(), queue = new Map();
-  let duplicate = new Set(), generation = 0, running, timer, next = 0;
+  const progress = $('photo-progress');
+  const targets = new Map(), results = new Map();
+  const personal = personalPhotos(id=>{
+    for (const t of targets.values()) if (t.id === id) {
+      hide(t);
+      hydrate(t);
+    }
+    schedule();
+  });
+  const revision = 2;
+  let venues = new Map(), skipped = 0, generation = 0, running, timer, next = 0;
+  let ready = false, storageError = false;
   try { toggle.checked = localStorage.getItem(preference) !== 'off'; }
   catch { toggle.checked = false; }
 
-  function visible(key) {
-    return [...targets.values()].some(t=>t.visible && t.frame.isConnected && t.venue.key === key);
+  function current(key) {
+    const row = results.get(key);
+    return row && row.expires > Date.now() ? row.state : null;
   }
+
+  function report() {
+    if (!toggle.checked) {
+      progress.textContent = 'Automatic checks off · Personal photos still appear.';
+      return;
+    }
+    if (!ready) {
+      progress.textContent = 'Checking saved photos…';
+      return;
+    }
+    const totals = {found:0,missing:0,failed:0};
+    let personalCount = 0;
+    for (const [key,venue] of venues) {
+      if (personal.has(venue.id)) { personalCount++; continue; }
+      const state = current(key);
+      if (state) totals[state]++;
+    }
+    const checked = totals.found + totals.missing + totals.failed;
+    const total = venues.size - personalCount, remaining = total - checked;
+    const phase = navigator.onLine === false ? 'Offline · Checks paused' :
+      !total ? 'No eligible restaurants' :
+      remaining ? (running ? 'Checking photos' : 'Waiting to check') : 'Checks complete';
+    const lines = [phase, checked+' of '+total+' checked', totals.found+' found',
+      totals.missing+' without a verified photo', remaining+' remaining'];
+    if (personalCount) lines.push(personalCount+' personal');
+    if (totals.failed) lines.push(totals.failed+' unavailable · Will retry');
+    if (skipped) lines.push(skipped+' skipped (duplicate or incomplete details)');
+    if (storageError) lines.push('Photo storage unavailable');
+    progress.textContent = lines.join(' · ');
+  }
+
   function display(key,photo) {
-    for (const t of targets.values()) if (t.venue.key === key && t.visible) show(t,photo);
+    for (const t of targets.values()) if (t.venue?.key === key && t.visible && !personal.has(t.id) && nearBranch(t.venue,photo.branch)) show(t,photo);
   }
-  async function prepare(t) {
-    if (!toggle.checked || !t.visible || t.image) return;
+
+  async function hydrate(t) {
+    if (!t.visible || t.image) return;
+    await personal.ready;
+    if (personal.has(t.id)) {
+      try {
+        const blob = await personal.read(t.id);
+        if (blob && t.visible && personal.has(t.id)) show(t,{local:true,blob});
+      } catch { /* Keep the sketch if local storage is unavailable. */ }
+      return;
+    }
+    if (!toggle.checked || !t.venue) return;
     const {key} = t.venue, token = generation;
-    let row;
-    try { row = await cache('read',key); } catch { return; }
-    if (token !== generation || !visible(key)) return;
-    if (row?.photo && (row.expires > Date.now() || !navigator.onLine)) display(key,row.photo);
-    if (row?.expires > Date.now() || navigator.onLine === false || running?.key === key) return;
-    queue.set(key,t.venue);
+    try {
+      const row = await cache('read',key);
+      if (token !== generation || !t.visible || !t.frame.isConnected) return;
+      if (!personal.has(t.id) && row?.photo && nearBranch(t.venue,row.photo.branch) && (row.expires > Date.now() || !navigator.onLine)) show(t,row.photo);
+      else if (!row && current(key)==='found') results.delete(key);
+    } catch { storageError = true; }
     schedule();
   }
-  function schedule() {
-    if (!queue.size || running || timer || document.hidden || !toggle.checked) return;
-    timer = setTimeout(run,Math.max(350,next-Date.now()));
+
+  // Use one queue across redraws. Only public venue identities are retained.
+  // Work on the selected card first, then visible cards, then older entries.
+  function pick() {
+    let visible;
+    for (const t of targets.values()) {
+      if (!t.venue || personal.has(t.id) || !t.visible || !t.frame.isConnected || current(t.venue.key)) continue;
+      if (t.detail) return t.venue;
+      visible ||= t.venue;
+    }
+    if (visible) return visible;
+    for (const venue of venues.values()) if (!personal.has(venue.id) && !current(venue.key)) return venue;
   }
+
+  function schedule() {
+    clearTimeout(timer);
+    report();
+    if (!ready || running || document.hidden || !toggle.checked || !navigator.onLine || !venues.size) return;
+    const now = Date.now();
+    let delay = Math.max(650,next-now);
+    if (!pick()) {
+      // Wake when a negative result or temporary failure becomes eligible.
+      delay = 3600000;
+      for (const [key,venue] of venues) if (!personal.has(venue.id)) delay = Math.min(delay,results.get(key).expires-now);
+    }
+    timer = setTimeout(run,Math.max(650,delay));
+  }
+
   async function run() {
-    timer = null;
-    if (!toggle.checked || document.hidden || navigator.onLine === false) return;
-    for (const key of queue.keys()) if (!visible(key)) queue.delete(key);
-    const detail = [...targets.values()].find(t=>t.detail && t.visible && queue.has(t.venue.key));
-    const key = detail?.venue.key || queue.keys().next().value;
-    if (!key) return;
-    const venue = queue.get(key), token = generation;
-    queue.delete(key);
+    if (!toggle.checked || document.hidden || !navigator.onLine || running) return;
+    const venue = pick();
+    if (!venue) return schedule();
+    const {key} = venue, token = generation;
     const controller = new AbortController();
     running = {key,controller};
-    const timeout = setTimeout(()=>controller.abort(),30000);
+    report();
+    const timeout = setTimeout(()=>controller.abort(),60000);
     let photo, ttl = MISS_TTL;
     try {
       photo = await lookup(venue,controller.signal);
@@ -132,57 +221,77 @@ export function createVenuePhotos($) {
       ttl = 15*60000;
       if (error.retry) next = Date.now()+Math.min(error.retry,86400)*1000;
     } finally { clearTimeout(timeout); }
-    if (generation === token) {
+    if (generation === token && venues.has(key) && (navigator.onLine || photo)) {
       if (photo) display(key,photo);
-      // A failed refresh must not destroy a previously usable offline photo.
-      if (photo !== undefined) {
-        const created = Date.now();
-        try { await cache('save',{key,created,expires:created+ttl,photo}); }
-        catch { status.textContent = 'Could not save photos. Check available device storage.'; }
-      } else {
-        try {
-          const old = await cache('read',key);
-          if (!old?.photo && generation === token && navigator.onLine)
-            await cache('save',{key,created:Date.now(),expires:Date.now()+ttl});
-        } catch { /* Storage is optional. */ }
-      }
+      const created = Date.now(), expires = created+ttl;
+      results.set(key,{expires,state:photo?'found':photo===null?'missing':'failed'});
+      try {
+        // Preserve an expired offline image through a temporary network failure.
+        if (photo !== undefined || !(await cache('read',key))?.photo) {
+          if (generation === token) await cache('save',{key,created,expires,photo,revision});
+        }
+      } catch { storageError = true; }
     }
     running = null;
-    next = Math.max(next,Date.now()+1500);
+    next = Math.max(next,Date.now()+5000);
     schedule();
   }
+
   const observer = window.IntersectionObserver && new IntersectionObserver(entries=>{
     for (const entry of entries) {
       const t = targets.get(entry.target);
       if (!t) continue;
       t.visible = entry.isIntersecting;
-      if (t.visible) prepare(t);
+      if (t.visible) hydrate(t);
       else hide(t);
     }
   });
-  function refresh() { for (const t of targets.values()) prepare(t); }
+  function refresh() {
+    for (const t of targets.values()) if (t.visible) hydrate(t);
+    schedule();
+  }
+  async function load() {
+    const token = generation;
+    try {
+      const records = await cache('summary');
+      if (generation !== token) return;
+      results.clear();
+      for (const [key,row] of records) {
+        // Recheck misses from the old matching algorithm, retain its photos.
+        if (row.state === 'found' || row.revision === revision) results.set(key,row);
+      }
+    } catch { storageError = true; }
+    if (generation !== token) return;
+    await personal.ready;
+    if (generation !== token) return;
+    ready = true;
+    refresh();
+  }
   window.addEventListener('online',refresh);
+  window.addEventListener('offline',refresh);
   document.addEventListener('visibilitychange',schedule);
   function stop() {
     generation++;
     running?.controller.abort();
-    queue.clear();
-    for (const t of targets.values()) hide(t);
+    clearTimeout(timer);
+    ready = false;
+    for (const t of targets.values()) if (!personal.has(t.id)) hide(t);
+    report();
   }
   function change() {
     stop();
     try {
       localStorage.setItem(preference,toggle.checked?'on':'off');
-      status.textContent = toggle.checked ? 'Automatic photos on.' : 'Showing sketches only.';
+      status.textContent = '';
     } catch { status.textContent = 'This setting could not be saved.'; }
-    refresh();
+    if (toggle.checked) load();
   }
   toggle.onchange = change;
   window.addEventListener('storage',event=>{
     if (event.key === preference) {
       toggle.checked = event.newValue !== 'off';
       stop();
-      refresh();
+      if (toggle.checked) load();
     }
   });
   $('clear-photos').onclick = async () => {
@@ -200,32 +309,37 @@ export function createVenuePhotos($) {
     }
     try {
       await cache('retry');
+      for (const [key,row] of results) if (row.state !== 'found') results.delete(key);
       refresh();
-      status.textContent = 'Checking visible entries again. Unmatched venues keep their sketches.';
+      status.textContent = 'Missing photos queued. Unmatched venues keep their sketches.';
     } catch { status.textContent = 'Photo storage unavailable.'; }
   };
+  if (toggle.checked) load();
   return {
     reset(rows) {
       observer?.disconnect();
       targets.clear();
-      queue.clear();
-      duplicate = new Set();
-      const seen = new Set();
+      venues = new Map();
+      const duplicate = new Set();
       for (const row of rows) {
-        const key = identity(row)?.key;
-        if (seen.has(key)) duplicate.add(key);
-        seen.add(key);
+        const venue = identity(row);
+        if (!venue) continue;
+        if (venues.has(venue.key)) duplicate.add(venue.key);
+        venues.set(venue.key,{...venue,id:row.id});
       }
+      for (const key of duplicate) venues.delete(key);
+      skipped = rows.length - venues.size;
+      schedule();
     },
     watch(frame,host,row,detail=false) {
+      if (detail) personal.editor(host,row.id);
       if (!observer) return;
       if (detail) for (const [el,t] of targets) if (t.detail) {
         observer.unobserve(el);
         targets.delete(el);
       }
       const venue = identity(row);
-      if (!venue || duplicate.has(venue.key)) return;
-      targets.set(frame,{frame,host,venue,detail});
+      targets.set(frame,{frame,host,id:row.id,venue:venues.get(venue?.key),detail});
       observer.observe(frame);
     }
   };
