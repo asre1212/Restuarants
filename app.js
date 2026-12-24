@@ -125,7 +125,7 @@ function render(){
   $('restaurants').append(node('p',region.length?'No restaurants match. Clear all filters or try another search.':emptyMessage,'no-results'));
  }
  $('restaurants').hidden=view==='map';$('map-section').hidden=view!=='map';$('view-list').setAttribute('aria-pressed',String(view==='list'));$('view-map').setAttribute('aria-pressed',String(view==='map'));if(view==='map')maps.render(found);
- if(!drawGallery(found,collection,view)){
+ if(!drawGallery(found,collection,view,active)){
   if(collection==='michelin')appendListings($('restaurants'),found);
   else for(const group of categoryTree(found))$('restaurants').append(categorySection(group));
  }

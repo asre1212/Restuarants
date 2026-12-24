@@ -8,9 +8,19 @@
 
 Open **Tools → Settings → Appearance** to switch from Ink to Parchment. This browser remembers the preference separately from your records, private copy and backups. Tap a tile to see the dish scores, edit notes or locate the restaurant. Use the view button beside Michelin to open the cuisine groups and category notes. The city selector, search and filters work across gallery, groups and map.
 
-The drawings represent cuisines. Unknown and mixed categories use a covered dish. The 13 drawings are local symbols in `cuisines.js`. No photo service, storage migration or new permission is used. Bodoni Moda and DM Sans are bundled for offline use under the SIL Open Font License in `vendor/`.
+The drawings represent cuisines. Unknown and mixed categories use a covered dish. The 13 drawings are local symbols in `cuisines.js`. The sketches remain available offline and whenever a licensed photo cannot be matched. Bodoni Moda and DM Sans are bundled for offline use under the SIL Open Font License in `vendor/`.
 
 Run `npm run build:pages` then `node tests/gallery-browser.cjs` with Playwright installed and optionally `CHROMIUM_PATH` set. Point `PRIOR_PAGES_DIR` at the prior build to run the actual service worker upgrade test.
+
+### Automatic venue photos
+
+**Tools → Settings → Automatic venue photos** is on by default. When you browse the gallery, visible entries can send their name to Wikidata. Public entity IDs and filenames are used for follow-up requests. The photo feature compares city and country locally. It sends no address, rating, notes, coordinates or notebook ID. Wikimedia sees normal connection information including your IP. Turning this setting off stops lookups and shows sketches. **Clear photos and turn off** also removes cached images and match history from this browser.
+
+Coverage is limited. A unique exact English name, restaurant-type entity with coordinates, matching administrative location and a single linked image are required. Duplicate local names in the same location, missing metadata and ambiguous searches keep the illustration. Community data can contain mistakes. Check the linked Commons file and license under a photo. We request small thumbnails and display them fitted to the card with creator credit. Only explicitly credited CC BY, CC BY-SA and CC0 files with matching license URLs are accepted.
+
+Requests run one venue at a time with a 30-second timeout. The separate IndexedDB cache holds up to 80 results and 12 MB of thumbnails (450 KB per file). Photos refresh after 30 days of age on a subsequent online view. Unmatched results wait seven days and transient errors normally wait 15 minutes. **Retry missing photos** clears negative results. Storage can be evicted. Photos are excluded from notebook backups, sharing, imports and exports.
+
+References: [Wikidata API](https://www.wikidata.org/wiki/Wikidata:Data_access), [Commons image metadata](https://www.mediawiki.org/wiki/API:Imageinfo), [Commons reuse](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia).
 
 ## GitHub-hosted app
 
