@@ -28,6 +28,10 @@ Open a restaurant and select **Add photo** to choose a picture you own or have p
 
 These pictures use separate browser storage keyed by restaurant ID. Clearing automatic photos does not remove them. They can reappear if the same restaurant ID is restored in that browser. They are never uploaded, exported or included in the assistant copy, notebook backups or transfers. Clearing site data or losing browser storage can erase them. Keep originals independently.
 
+Under **Tools → Settings → Import photo pack**, select a private restaurant photo JSON pack. This is separate from a notebook backup. The app checks exact restaurant ID, name, city, country and address on this device. It skips changed, missing or trashed entries and keeps any existing personal photo. Imports are local, atomic and repeatable. Automatic images remain cached behind personal photos. Keep the pack privately because it contains the photos themselves.
+
+The format is `restaurant-photos`, version 1, with a `photos` array of up to 100 objects in a file of at most 12 MB. Each object has a base64 `jpeg` (baseline JPEG without EXIF, up to 900 KB and 1600 pixels per side) and up to ten `targets`. Each target is the lowercase hex SHA-256 digest of the UTF-8 JSON.stringify array [id, name, city, country or empty string, address or empty string]. Only use packs from trusted sources. Run `node tests/photo-pack-browser.cjs` after building Pages to verify the import locally using synthetic records.
+
 References: [Wikidata API](https://www.wikidata.org/wiki/Wikidata:Data_access), [Commons image metadata](https://www.mediawiki.org/wiki/API:Imageinfo), [Commons reuse](https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia).
 
 ## GitHub-hosted app
