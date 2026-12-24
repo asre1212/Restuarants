@@ -78,6 +78,11 @@ const server=http.createServer((req,res)=>{
     await open();
     await submit(pack,'2 entries updated · 1 existing photo kept · 2 unmatched or changed');
     await submit(pack,'0 entries updated · 3 existing photos kept · 2 unmatched or changed');
+    const extra=Array.from({length:599},(_,i)=>({
+      jpeg:pack.photos[0].jpeg,targets:[i.toString(16).padStart(64,'0')]
+    }));
+    await submit({...pack,photos:[...pack.photos,...extra]},'0 entries updated · 3 existing photos kept · 601 unmatched or changed');
+    await submit({...pack,photos:[...pack.photos,...extra,pack.photos[0]]},'No changes made');
     await page.keyboard.press('Escape');
     await page.reload();
     await page.waitForFunction(()=>document.querySelectorAll('.tile .venue-image').length===3);

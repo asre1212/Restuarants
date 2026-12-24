@@ -1,6 +1,6 @@
 // Bump this version for every changed app-shell release. Never touch IndexedDB.
 const PREFIX = 'table-notes-shell-' + self.registration.scope;
-const CACHE = PREFIX + 'v41';
+const CACHE = PREFIX + 'v42';
 const FILES = ['./','./index.html','./style.css','./gallery.js','./venue-photos.js','./venue-source.js','./personal-photo.js','./appearance.js','./after-hours.css','./cuisines.js','./vendor/bodoni-moda.woff2','./vendor/dm-sans.woff2','./app.js','./hosting.js','./updates.js','./backup.js','./auto-backup.js','./sharing.js','./sharing-ui.js','./inbox-client.js','./map.js','./vendor/leaflet.js','./vendor/leaflet.css','./core.js','./db.js','./manifest.webmanifest','./icons/favicon-32.png','./icons/michelin-star.png','./icons/restaurant-192.png','./icons/restaurant-512.png','./icons/apple-touch-icon-v2.png'];
 const URLS = FILES.map(file => new URL(file,self.registration.scope).href);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(URLS))));

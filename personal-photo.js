@@ -78,19 +78,27 @@ async function thumbnail(encoded) {
     image.src = url;
     await image.decode();
     if (image.naturalWidth!==width || image.naturalHeight!==height) throw Error();
-  } finally { URL.revokeObjectURL(url); }
+  } finally { image.removeAttribute('src'); URL.revokeObjectURL(url); }
   return blob;
 }
 
-async function preparePack(file) {
-  if (!file.size || file.size > 12000000) throw Error();
+async function preparePack(file, status) {
+  if (!file.size || file.size > 32000000) throw Error();
   const pack = JSON.parse(await file.text());
   if (pack?.format!=='restaurant-photos' || pack.version!==1 ||
-      !Array.isArray(pack.photos) || !pack.photos.length || pack.photos.length>100) throw Error();
+      !Array.isArray(pack.photos) || !pack.photos.length || pack.photos.length>600) throw Error();
   const targets = new Map();
+  let checked = 0;
   for (const photo of pack.photos) {
     if (!Array.isArray(photo.targets) || !photo.targets.length || photo.targets.length>10) throw Error();
+    // Decode one thumbnail at a time. Release the processed base64 data
+    // and yield periodically so long imports can paint progress on phones.
     const blob = await thumbnail(photo.jpeg);
+    photo.jpeg = null;
+    if (++checked % 25 === 0) {
+      status.textContent = 'Checking photos… '+checked+' of '+pack.photos.length;
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
     for (const key of photo.targets) {
       if (typeof key!=='string' || !/^[a-f0-9]{64}$/.test(key) || targets.has(key)) throw Error();
       targets.set(key,blob);
@@ -139,9 +147,9 @@ function connectImporter(ready,ids,changed) {
     status.textContent = 'Checking photo pack…';
     try {
       let targets;
-      try { targets = await preparePack(file); }
+      try { targets = await preparePack(file,status); }
       catch {
-        status.textContent = 'Choose a valid restaurant photo pack (.json), up to 12 MB. No changes made.';
+        status.textContent = 'Choose a valid restaurant photo pack (.json), up to 32 MB. No changes made.';
         return;
       }
       await ready;
