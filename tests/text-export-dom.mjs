@@ -11,6 +11,8 @@ dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
 dom.window.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new dom.window.Event('close'));};
 const networkRequests=[];let networkCalls=0;globalThis.fetch=async(input,options)=>{networkCalls++;networkRequests.push({url:String(input),options});return {status:401,ok:false};};
 await import('../app.js');
+document.getElementById('layout').click(); // Exercise the cuisine view.
+
 const db=await import('../db.js'),$=id=>document.getElementById(id),tick=()=>new Promise(resolve=>setTimeout(resolve,30));
 const click=async id=>{$(id).click();await tick();};
 const event=type=>new dom.window.Event(type,{bubbles:true,cancelable:true});

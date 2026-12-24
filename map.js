@@ -14,10 +14,19 @@ export function createRestaurantMap({getRows,onChange,onEdit,onError}){
  const skippedReviewIds=new Set();
  const text=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n;};
  const btn=(label,fn)=>{const b=text('button',label);b.type='button';b.onclick=fn;return b;};
+ function focus(row){
+  if(!map||!hasLocation(row)){
+   $('map-status').textContent='No pin for this place yet. Review unmapped places or add coordinates in Edit.';
+   return;
+  }
+  map.setView([row.latitude,row.longitude],16);
+  layer.eachLayer(marker=>{if(marker.restaurantId===row.id)marker.openPopup();});
+  lastBounds='';
+ }
  function render(rows){
   if(!map){if(!window.L){$('map-status').textContent='Map library unavailable. Reload while online.';return;}map=L.map('restaurant-map',{scrollWheelZoom:false}).setView([41.4993,-81.6944],11);const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);layer=L.layerGroup().addTo(map);tiles.on('tileerror',()=>{$('map-status').textContent='Map background unavailable; saved pins are still available.';});}
   map.invalidateSize();layer.clearLayers();const located=rows.filter(hasLocation),bounds=[];
-  for(const r of located){const color=r.rating==null?'unrated':r.rating>=4?'best':r.rating>=3?'mid':'low';const html=`<span class="pin-score ${color}">${r.rating==null?'?':r.rating}${r.michelinStars?'<small class="pin-michelin" aria-label="'+r.michelinStars+' Michelin stars">'+'<img src="./icons/michelin-star.png" alt="">'.repeat(r.michelinStars)+'</small>':''}</span>`;const marker=L.marker([r.latitude,r.longitude],{title:`${r.name}: ${r.rating==null?(isToTry(r)?'To try':'Visited · unrated'):r.rating+' out of 5'}`,icon:L.divIcon({className:'rating-pin',html,iconSize:[38,44],iconAnchor:[19,44]})}).addTo(layer),popup=document.createElement('div');popup.append(text('h3',r.name),text('p',`${r.city} · ${r.cuisine}`),text('p',`${r.rating??(isToTry(r)?'To try':'Visited · unrated')}${r.rating==null?'':' / 5'}`));if(r.michelinStars){const badge=document.createElement('span');badge.className='michelin-badge';badge.setAttribute('aria-label',`${r.michelinStars} Michelin ${r.michelinStars===1?'star':'stars'}`);for(let i=0;i<r.michelinStars;i++){const image=document.createElement('img');image.src='./icons/michelin-star.png';image.alt='';badge.append(image);}popup.append(badge);}if(r.address)popup.append(text('p',r.address));popup.append(btn('View / edit notes',()=>onEdit(r)));const a=text('a','Directions ↗');a.href=`https://www.google.com/maps/dir/?api=1&destination=${r.latitude},${r.longitude}`;a.target='_blank';a.rel='noopener noreferrer';popup.append(a);marker.bindPopup(popup);bounds.push([r.latitude,r.longitude]);}
+  for(const r of located){const color=r.rating==null?'unrated':r.rating>=4?'best':r.rating>=3?'mid':'low';const html=`<span class="pin-score ${color}">${r.rating==null?'?':r.rating}${r.michelinStars?'<small class="pin-michelin" aria-label="'+r.michelinStars+' Michelin stars">'+'<img src="./icons/michelin-star.png" alt="">'.repeat(r.michelinStars)+'</small>':''}</span>`;const marker=L.marker([r.latitude,r.longitude],{title:`${r.name}: ${r.rating==null?(isToTry(r)?'To try':'Visited · unrated'):r.rating+' out of 5'}`,icon:L.divIcon({className:'rating-pin',html,iconSize:[38,44],iconAnchor:[19,44]})}).addTo(layer),popup=document.createElement('div');popup.append(text('h3',r.name),text('p',`${r.city} · ${r.cuisine}`),text('p',`${r.rating??(isToTry(r)?'To try':'Visited · unrated')}${r.rating==null?'':' / 5'}`));if(r.michelinStars){const badge=document.createElement('span');badge.className='michelin-badge';badge.setAttribute('aria-label',`${r.michelinStars} Michelin ${r.michelinStars===1?'star':'stars'}`);for(let i=0;i<r.michelinStars;i++){const image=document.createElement('img');image.src='./icons/michelin-star.png';image.alt='';badge.append(image);}popup.append(badge);}if(r.address)popup.append(text('p',r.address));popup.append(btn('View / edit notes',()=>onEdit(r)));const a=text('a','Directions ↗');a.href=`https://www.google.com/maps/dir/?api=1&destination=${r.latitude},${r.longitude}`;a.target='_blank';a.rel='noopener noreferrer';popup.append(a);marker.restaurantId=r.id;marker.bindPopup(popup);bounds.push([r.latitude,r.longitude]);}
   const signature=located.map(r=>[r.id,r.latitude,r.longitude].join(':')).sort().join('|');if(bounds.length&&signature!==lastBounds){map.fitBounds(bounds,{padding:[35,35],maxZoom:15});lastBounds=signature;}
   $('map-status').textContent=`${located.length} mapped · ${rows.length-located.length} need a location${navigator.onLine?'':' · offline background may be unavailable'}`;
  }
@@ -54,5 +63,5 @@ export function createRestaurantMap({getRows,onChange,onEdit,onError}){
  $('location-skip').onclick=()=>{if(!reviewId)return;skippedReviewIds.add(reviewId);nextReview();};
  $('location-dialog').addEventListener('close',()=>{if(!$('location-dialog').open){reviewId=null;++reviewVersion;}});
  $('location-edit').onclick=()=>{const r=getRows().find(r=>r.id===reviewId);$('location-dialog').close();if(r)onEdit(r);};
- return {render,locateMissing};
+ return {focus,render,locateMissing};
 }

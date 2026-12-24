@@ -4,6 +4,14 @@
 
 [Open Restaurants on GitHub Pages](https://asre1212.github.io/Restuarants/)
 
+## After Hours
+
+Open **Tools → Settings → Appearance** to switch from Ink to Parchment. This browser remembers the preference separately from your records, private copy and backups. Tap a tile to see the dish scores, edit notes or locate the restaurant. Use the view button beside Michelin to open the cuisine groups and category notes. The city selector, search and filters work across gallery, groups and map.
+
+The drawings represent cuisines. Unknown and mixed categories use a covered dish. The 13 drawings are local symbols in `cuisines.js`. No photo service, storage migration or new permission is used. Bodoni Moda and DM Sans are bundled for offline use under the SIL Open Font License in `vendor/`.
+
+Run `npm run build:pages` then `node tests/gallery-browser.cjs` with Playwright installed and optionally `CHROMIUM_PATH` set. Point `PRIOR_PAGES_DIR` at the prior build to run the actual service worker upgrade test.
+
 ## GitHub-hosted app
 
 The notebook lives at **https://asre1212.github.io/Restuarants/**. All source is in this repository. GitHub Actions tests and publishes the static app on each main-branch app change. `npm run build:pages` creates an explicit static-only artifact; it excludes inbox envelopes, server code, backups, tests, and repository metadata. The installed PWA works offline after its first online launch.
@@ -184,7 +192,7 @@ In **Map → Review unmapped**, **Use this location** saves the coordinates and 
 
 ### Compact navigation — November 2026
 
-Collections are US, International, and Michelin. City selectors replace the city-tab list; International and Michelin also offer country selectors. Search stays visible beside Filters on phones. Wider screens keep the filters open beside the results. Clear all resets the query, location, cuisine, visit status and sort within the current collection. The backup reminder lives in Tools → Export & transfer. Typography, list rows, headings and spacing are smaller; editing fields retain 16px text.
+Collections are US, International, and Michelin. City selectors replace the city-tab list; International and Michelin also offer country selectors. Search stays visible beside Filters on phones. Unfolded screens keep the selected restaurant beside the gallery. Clear all resets the query, location, cuisine, visit status and sort within the current collection. The backup reminder lives in Tools → Export & transfer. Typography, list rows, headings and spacing are smaller; editing fields retain 16px text.
 
 Recognized cities use display-only country defaults. Optional Country in the restaurant editor overrides the default and survives JSON/CSV import and backup. Unknown cities remain reachable in both regional collections, labelled as needing a country; International offers Country not set. Navigation never rewrites or deletes saved entries. Filters apply equally to the list and map, while exports still include the entire notebook.
 

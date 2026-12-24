@@ -12,6 +12,8 @@ const db=await import('../db.js');await db.openDB();
 const places=[['a','Cleveland Bistro','Cleveland',4,0],['b','NYC Sushi','NYC',null,1],['c','Paris Bistro','Paris',4.75,2],['d','Nice Bistro','Nice',null,0],['e','London Bistro','London',3,1],['f','Unknown Bistro','Springfield',null,0]];
 await db.write(places.map(([id,name,city,rating,michelinStars])=>({id,...clean({name,city,cuisine:'Bistro',rating,michelinStars,notes:'Original notes'} )})));
 await import('../app.js');
+document.getElementById('layout').click(); // Exercise the cuisine view.
+
 const $=id=>document.getElementById(id),change=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new dom.window.Event('change',{bubbles:true}));},names=()=>[...document.querySelectorAll('#restaurants .card h3')].map(el=>el.textContent),options=id=>[...$(id).options].map(o=>o.value);
 const before=JSON.stringify(await db.all());
 assert.deepEqual(names(),['Cleveland Bistro','NYC Sushi','Unknown Bistro']);assert.equal($('country-help').hidden,false);

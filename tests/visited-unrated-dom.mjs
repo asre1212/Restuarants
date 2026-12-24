@@ -13,6 +13,8 @@ const db=await import('../db.js'),local=await db.openDB();
 const fixtures=[{id:'marked',name:'Synthetic Visited',city:'NYC',cuisine:'French',rating:null,notes:'Dish 4.2/5',tags:['Visited (unrated)','To try']},{id:'pending',name:'Synthetic Pending',city:'NYC',cuisine:'French',rating:null,notes:'Suggestion',tags:['To try']}];
 await new Promise((resolve,reject)=>{const tx=local.transaction('restaurants','readwrite');fixtures.forEach(row=>tx.objectStore('restaurants').put(row));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
 await import('../app.js');
+document.getElementById('layout').click(); // Exercise the cuisine view.
+
 const $=id=>document.getElementById(id),change=value=>{$('visit-filter').value=value;$('visit-filter').dispatchEvent(new dom.window.Event('change'));};
 assert.deepEqual([...$('visit-filter').options].map(o=>o.textContent),['All visits (2)','Visited (1)','To try (1)']);
 change('visited');assert.equal(document.querySelectorAll('#restaurants .card').length,1);assert.equal(document.querySelector('#restaurants .card h3').textContent,'Synthetic Visited');assert.equal(document.querySelector('.rating-badge').textContent,'Visited · unrated');assert.equal(document.querySelector('.to-try-section'),null);

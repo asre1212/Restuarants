@@ -13,6 +13,8 @@ const rows=[row('a','NYC Sushi','nyc','Japanese / Sushi'),row('b','NYC Pasta','N
 await new Promise((resolve,reject)=>{const tx=local.transaction('restaurants','readwrite');rows.forEach(r=>tx.objectStore('restaurants').put(r));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
 await db.setting('category-note:'+JSON.stringify(['nyc','Italian']),'Local Italian notes');
 await import('../app.js');
+document.getElementById('layout').click(); // Exercise the cuisine view.
+
 const $=id=>document.getElementById(id),options=id=>[...$(id).options].map(o=>o.value),change=(id,value,type='change')=>{$(id).value=value;$(id).dispatchEvent(new dom.window.Event(type,{bubbles:true}));},names=()=>[...document.querySelectorAll('#restaurants .card h3')].map(el=>el.textContent).sort();
 const categories=()=>[...document.querySelectorAll('#restaurants details[data-category-key]')];
 const group=label=>categories().find(d=>d.firstElementChild.firstChild.textContent===label);

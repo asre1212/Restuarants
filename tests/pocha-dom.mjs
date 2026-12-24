@@ -14,6 +14,8 @@ const fixtures=[{id:'old',name:'Old Pocha Place',city:'NYC',cuisine:'Korean-poch
 await new Promise((resolve,reject)=>{const tx=local.transaction('restaurants','readwrite');fixtures.forEach(row=>tx.objectStore('restaurants').put(row));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
 await db.setting('category-note:'+JSON.stringify(['NYC','Korean-pocha']),'Favorites from the old section');
 await import('../app.js');
+document.getElementById('layout').click(); // Exercise the cuisine view.
+
 const $=id=>document.getElementById(id);
 assert.deepEqual([...$('map-cuisine').options].map(o=>o.value),['','Korean / Pocha']);
 assert.deepEqual([...$('cuisine-options').children].map(o=>o.value),['Korean / Pocha']);

@@ -41,6 +41,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),http=require('n
    const state=()=>page.evaluate(async()=>{const db=await import('./db.js');const {exportedAt,...packet}=await db.notebookBackup();return packet;});
    const saved=await state();assert.equal(saved.restaurants.length,scenario.rows.length+2);assert.equal(saved.settings['delivery:github:'+deliveryId],true);assert.equal(saved.settings['delivery:github:older-synthetic'],true);
    assert.equal(saved.restaurants.find(row=>row.id==='existing-us').notes,'Keep original notes');assert.equal(acks.length,1);
+   await page.locator('#layout').click();
    // Existing category disclosure is intentional; open it before checking visibility.
    for(const [name,city] of scenario.rows){
     await page.locator(city==='NYC'?'#tab-all':'#tab-international').click();

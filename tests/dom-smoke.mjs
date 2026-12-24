@@ -3,7 +3,9 @@ const dom=new JSDOM(fs.readFileSync(new URL('../index.html',import.meta.url),'ut
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,indexedDB});Object.defineProperty(dom.window.navigator,'onLine',{value:false});Object.defineProperty(globalThis,'navigator',{value:dom.window.navigator,configurable:true});
 dom.window.HTMLDialogElement.prototype.showModal=function(){this.open=true};dom.window.HTMLDialogElement.prototype.close=function(){this.open=false};
 globalThis.fetch=async()=>({status:401,ok:false});
-await import('../app.js');const $=id=>document.getElementById(id);const tick=()=>new Promise(r=>setTimeout(r,80));const event=type=>new dom.window.Event(type,{bubbles:true,cancelable:true});
+await import('../app.js');
+document.getElementById('layout').click(); // Exercise the cuisine view.
+const $=id=>document.getElementById(id);const tick=()=>new Promise(r=>setTimeout(r,80));const event=type=>new dom.window.Event(type,{bubbles:true,cancelable:true});
 // Navigation remains a presentation change; opening tools/add never writes notebook data.
 $('dock-add').click();assert.equal($('editor').open,true);$('editor').close();
 $('top-tools').click();assert.equal($('tools-dialog').open,true);$('batch').click();assert.equal($('tools-dialog').open,false);assert.equal($('importer').open,true);$('importer').close();
