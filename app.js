@@ -6,7 +6,7 @@ import {startPrivateSharing} from './sharing-ui.js';
 import {startUpdates} from './updates.js';
 import {createInboxClient} from './inbox-client.js';
 import {parseNotebookBackup} from './backup.js';
-import {VISITED_UNRATED,hasExplicitVisit,clean,restaurantCountry,regionRows,isToTry,categoryTree,sortRestaurants,sortMichelin,tastingNotes,key,norm,parseImport,planImport,roundQuarter,readableNotebook,VERSION} from './core.js';
+import {VISITED_UNRATED,hasExplicitVisit,clean,restaurantCountry,regionRows,isToTry,topRated,categoryTree,sortRestaurants,sortMichelin,tastingNotes,key,norm,parseImport,planImport,roundQuarter,readableNotebook,VERSION} from './core.js';
 import {openDB,all,markAssistantSeen,writeIfCurrent,writeReviewedImport,setting,mergeDelivery,roundStoredRatings,reconcileVisitStatus,reconcilePochaCategories,categoryNotes,notebookBackup,restoreNotebook,restoreNotebookVersion} from './db.js';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -55,7 +55,7 @@ $('clear-filters').onclick=()=>{
  $('search').focus();
 };
 $('map-cuisine').onchange=render;
-$('visit-filter').onchange=()=>{visitFilter=$('visit-filter').value;render();};
+$('visit-filter').onchange=()=>{visitFilter=$('visit-filter').value;if(visitFilter==='to-try'&&$('sort').value==='top')$('sort').value='best';render();};
 $('city-filter').onchange=()=>{selectedCity=$('city-filter').value;render();};
 $('country-filter').onchange=()=>{selectedCountry=$('country-filter').value;selectedCity='';render();};
 const openTools=()=>{$('tools-dialog').showModal();};
@@ -104,7 +104,12 @@ function render(){
  const pendingCount=found.filter(isToTry).length;
  for(const o of $('visit-filter').options)o.textContent=o.value==='all'?`All visits (${found.length})`:o.value==='visited'?`Visited (${found.length-pendingCount})`:`To try (${pendingCount})`;
  $('visit-filter').value=visitFilter;
+ const topOption=$('sort').querySelector('[value="top"]');
+ topOption.hidden=topOption.disabled=collection!=='us';
+ if(collection!=='us'&&$('sort').value==='top')$('sort').value='best';
+ const ranked=$('sort').value==='top';
  const criteria=[
+  ranked?'Top Rated':'',
   selectedCountry==='__unknown'?'Country not set':selectedCountry,selectedCity,$('map-cuisine').value,
   visitFilter==='all'?'':visitFilter==='visited'?'Visited':'To try',
   collection!=='michelin'&&$('sort').value==='worst'?'Lowest rated':''
@@ -114,6 +119,8 @@ function render(){
  $('criteria-list').textContent=criteria.join(' · ');
  $('criteria-list').parentElement.hidden=!criteria.length&&!q;
  if(visitFilter!=='all')found=found.filter(r=>visitFilter==='to-try'?isToTry(r):!isToTry(r));
+ const rankings=ranked?topRated(found):null;
+ if(rankings)found=rankings.flatMap(city=>city.categories.flatMap(category=>category.rows));
  $('sort').disabled=collection==='michelin';$('sort').parentElement.hidden=collection==='michelin';
  for(const [id,name]of [['tab-all','us'],['tab-international','international'],['tab-michelin','michelin']])$(id).setAttribute('aria-selected',String(collection===name));
  $('michelin-count').textContent=active.filter(r=>r.michelinStars>0).length||'';
@@ -122,10 +129,10 @@ function render(){
  $('empty').hidden=active.length>0||collection==='michelin'||view==='map';$('restaurants').replaceChildren();
  if((active.length||collection==='michelin')&&!found.length){
   const emptyMessage=collection==='michelin'?'No starred restaurants yet. Add Michelin stars when editing a place.':'No places in this collection yet. Try another collection or add a place.';
-  $('restaurants').append(node('p',region.length?'No restaurants match. Clear all filters or try another search.':emptyMessage,'no-results'));
+  $('restaurants').append(node('p',ranked?'No rated NYC or Cleveland restaurants match these filters.':region.length?'No restaurants match. Clear all filters or try another search.':emptyMessage,'no-results'));
  }
  $('restaurants').hidden=view==='map';$('map-section').hidden=view!=='map';$('view-list').setAttribute('aria-pressed',String(view==='list'));$('view-map').setAttribute('aria-pressed',String(view==='map'));if(view==='map')maps.render(found);
- if(!drawGallery(found,collection,view,active)){
+ if(!drawGallery(found,collection,view,active,rankings)){
   if(collection==='michelin')appendListings($('restaurants'),found);
   else for(const group of categoryTree(found))$('restaurants').append(categorySection(group));
  }
@@ -223,12 +230,19 @@ function edit(r){$('note-help').textContent='';editingSnapshot=r?JSON.parse(JSON
  updateRatingOptions();
  $('tags').value=(r?.tags||[]).filter(t=>!['visited','to try',norm(VISITED_UNRATED)].includes(norm(t))).join(', ');$('michelin-enabled').checked=(r?.michelinStars||0)>0;$('michelin-stars').value=String(r?.michelinStars||1);$('michelin-stars').disabled=!$('michelin-enabled').checked;$('editor-title').textContent=r?'Edit restaurant':'Add restaurant';populateEditorPickers();$('editor').showModal();$('name').focus();}
 $('add').onclick=()=>edit();$('empty-add').onclick=()=>edit();
-$('edit-form').addEventListener('submit',async event=>{event.preventDefault();if(busy)return;try{const raw=Object.fromEntries(['name','city','country','cuisine','rating','notes','address','url','latitude','longitude'].map(f=>[f,$(f).value]));raw.michelinStars=$('michelin-enabled').checked?Number($('michelin-stars').value):0;raw.tags=$('tags').value.split(',').map(t=>t.trim()).filter(Boolean);if($('visited').checked)raw.tags.push(VISITED_UNRATED);const value=clean(raw),old=editingSnapshot,now=new Date().toISOString();busy=true;$('save').disabled=true;await writeIfCurrent({...old,...value,id:old?.id||crypto.randomUUID(),createdAt:old?.createdAt||now,updatedAt:now},old);collection=restaurantCountry(value)==='United States'?'us':'international';selectedCountry='';selectedCity='';await refresh();$('editor').close();toast('Restaurant saved on this device.');maps.locateMissing();}catch(e){if(e.code==='STALE_RECORD')await refresh().catch(()=>{});$('edit-error').textContent=e.message;}finally{busy=false;$('save').disabled=false;}});
+$('edit-form').addEventListener('submit',async event=>{event.preventDefault();if(busy)return;try{const raw=Object.fromEntries(['name','city','country','cuisine','rating','notes','address','url','latitude','longitude'].map(f=>[f,$(f).value]));raw.michelinStars=$('michelin-enabled').checked?Number($('michelin-stars').value):0;raw.tags=$('tags').value.split(',').map(t=>t.trim()).filter(Boolean);if($('visited').checked)raw.tags.push(VISITED_UNRATED);const value=clean(raw),old=editingSnapshot,now=new Date().toISOString();busy=true;$('save').disabled=true;await writeIfCurrent({...old,...value,id:old?.id||crypto.randomUUID(),createdAt:old?.createdAt||now,updatedAt:now},old);collection=restaurantCountry(value)==='United States'?'us':'international';selectedCountry='';if($('sort').value!=='top')selectedCity='';await refresh();$('editor').close();toast('Restaurant saved on this device.');maps.locateMissing();}catch(e){if(e.code==='STALE_RECORD')await refresh().catch(()=>{});$('edit-error').textContent=e.message;}finally{busy=false;$('save').disabled=false;}});
 $('editor').addEventListener('close',()=>{if(document.activeElement===document.body)$('view-list').focus();});
 $('michelin-enabled').onchange=()=>{$('michelin-stars').disabled=!$('michelin-enabled').checked;};
 for(const [id,name]of [['tab-all','us'],['tab-international','international'],['tab-michelin','michelin']])$(id).onclick=()=>{collection=name;selectedCountry='';selectedCity='';$('map-cuisine').value='';render();};
 document.querySelector('.collection-tabs').addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;const buttons=[...document.querySelectorAll('.collection-tabs [role=tab]')],index=buttons.indexOf(e.target);if(index<0)return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length,id=buttons[next].id;buttons[next].click();$(id)?.focus();});
-$('search').oninput=render;$('sort').onchange=render;
+$('search').oninput=render;$('sort').onchange=()=>{
+ if($('sort').value==='top'){
+  view='list';
+  if(visitFilter==='to-try')visitFilter='all';
+  filterDropdown.open=false;
+ }
+ render();
+};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.dataset.close).close();
 let importRead=0,transferRead=0;
 function startImport(kind='list'){++importRead;reviewRows=[];$('import-text').value='';$('import-file').value='';$('default-city').value=selectedCity;$('default-cuisine').value='';$('review').replaceChildren();$('import-actions').hidden=true;$('import-error').textContent='';$('import-title').textContent=kind==='assistant'?'Add from your assistant':'Bring your list';$('importer').showModal();}
@@ -390,7 +404,7 @@ $('github-pull').onclick=async()=>{
   $('inbox-status').textContent=`${saved} new restaurants saved locally · ${totalPackets} deliveries checked${cursor?' · pulling next batch…':''}`;
   }while(cursor);
   await refresh();
-  if(saved){
+  if(saved&&$('sort').value!=='top'){
    const delivered=rows.filter(row=>!row.deletedAt&&!previousIds.has(row.id));
    // Keep an existing collection that shows this delivery, otherwise use its
    // regional tab. Mixed deliveries remain available through both tabs.

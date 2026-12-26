@@ -136,18 +136,47 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
   }
   wide?.addEventListener('change', adapt);
 
-  return function draw(found, collection, view, rows = found) {
+  function drawRankings(rankings) {
+    for (const {city, limit, categories} of rankings) {
+      const section = node('section', undefined, 'rankings');
+      section.append(node('h2', city + ' · Top ' + limit));
+      for (const {label, rows} of categories) {
+        const list = node('ol');
+        for (const row of rows) {
+          const item = node('li');
+          const link = node('a');
+          link.href = '#place-name';
+          link.onclick = event => {
+            event.preventDefault();
+            select(row, true);
+          };
+          link.append(node('span', row.name), node('strong', row.rating + ' / 5'));
+          tiles.set(row.id, link);
+          item.append(link);
+          list.append(item);
+        }
+        section.append(node('h3', label), list);
+      }
+      $('restaurants').append(section);
+    }
+  }
+
+  return function draw(found, collection, view, rows = found, rankings = null) {
     photos.reset(rows);
     const active = view === 'list' && !grouped;
-    layout.hidden = view !== 'list';
+    const ranked = view === 'list' && rankings !== null;
+    layout.hidden = view !== 'list' || ranked;
     layout.title = grouped ? 'Show gallery' : 'Browse by cuisine and edit category notes';
     layout.setAttribute('aria-label', layout.title);
     layout.setAttribute('aria-pressed', String(grouped));
     layout.querySelector('path').setAttribute('d', grouped ? 'M4 5h2M10 5h10M4 12h2M10 12h10M4 19h2M10 19h10' : 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z');
-    $('restaurants').classList.toggle('gallery', active);
+    $('restaurants').classList.toggle('gallery', active && !ranked);
     tiles.clear();
     displayed = [];
-    if (active) {
+    if (ranked) {
+      displayed = found;
+      drawRankings(rankings);
+    } else if (active) {
       const sorted = collection === 'michelin' ? found : sortRestaurants(found, $('sort').value);
       displayed = [...sorted.filter(row => !isToTry(row)), ...sorted.filter(isToTry)];
       const fragment = document.createDocumentFragment();
@@ -176,6 +205,6 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
       $('restaurants').append(fragment);
     }
     adapt();
-    return active || view === 'map';
+    return ranked || active || view === 'map';
   };
 }

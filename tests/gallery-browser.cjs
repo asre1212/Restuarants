@@ -53,6 +53,12 @@ const server=http.createServer((req,res)=>{
       assert.equal(await page.isVisible('#reading-pane'),width>=760);
       if(label&&process.env.CAPTURES)await page.screenshot({path:path.join(process.env.CAPTURES,label+'.png')});
     };
+    async function showTop(){
+      await page.click('#filter-dropdown summary');
+      await page.selectOption('#sort',{label:'Top Rated'});
+      await page.waitForSelector('.rankings a');
+      assert.equal(await page.isVisible('#sort'),false);
+    }
     for(const theme of ['ink','parchment']) {
       await page.click('#dock-tools');
       await page.check('input[value="'+theme+'"]');
@@ -61,6 +67,21 @@ const server=http.createServer((req,res)=>{
       assert.equal(await page.getAttribute('html','data-theme'),theme);
       for(const [w,h] of [[320,640],[390,844],[540,720],[768,1024],[840,900],[1114,720],[1366,900]])
         await layout(w,h,theme+w);
+      await showTop();
+      for(const width of [1114,320,390]){
+        await page.setViewportSize({width,height:760});
+        assert.deepEqual(await page.locator('.rankings h2').allTextContents(),['NYC · Top 5','Cleveland · Top 2']);
+        assert.equal(await page.locator('.rankings a').count(),4);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        const link=page.locator('.rankings a').filter({hasText:'Ember Slice'});
+        await link.press('Enter');
+        assert.equal(await page.textContent('#place-name'),'Ember Slice');
+        if(width<760)await page.click('#place-dialog .place-header button:first-child');
+        else await page.keyboard.press('Escape');
+        assert.ok(await link.evaluate(el=>el===document.activeElement));
+      }
+      await page.click('#clear-filters');
+      await layout(1114,720);
       await page.locator('.tile button').nth(1).click();
       assert.equal(await page.textContent('#place-name'),'Maison Verre');
       await page.keyboard.press('Escape');
@@ -120,6 +141,34 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>document.documentElement.style.fontSize='30px');
     await layout(320,640);
     assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).fontSize),'30px');
+    await page.evaluate(()=>document.documentElement.style.fontSize='');
+    await showTop();
+    const pizza=page.locator('.rankings h3:text-is("Pizza") + ol a span');
+    await page.click('#dock-add');
+    await page.fill('#name','Test Slice');
+    await page.fill('#city','NYC');
+    await page.fill('#cuisine','Pizza');
+    await page.fill('#rating','5');
+    await page.click('#save');
+    await page.waitForSelector('#editor',{state:'hidden'});
+    assert.deepEqual(await pizza.allTextContents(),['Test Slice','Ember Slice']);
+    await pizza.first().click();
+    await page.click('#place-dialog button:text-is("Edit")');
+    await page.fill('#rating','3');
+    await page.click('#save');
+    await page.waitForSelector('#editor',{state:'hidden'});
+    assert.deepEqual(await pizza.allTextContents(),['Ember Slice','Test Slice']);
+    await page.click('#place-dialog button:text-is("Move to Trash")');
+    await page.click('#delete-confirm');
+    await page.waitForSelector('#place-dialog',{state:'hidden'});
+    assert.deepEqual(await pizza.allTextContents(),['Ember Slice']);
+    await page.click('#dock-tools');
+    await page.click('#batch');
+    await page.fill('#import-text','name,city,cuisine,rating\nImported Slice,NYC,Pizza,4.75');
+    await page.click('#preview');
+    await page.click('#commit-import');
+    await page.waitForSelector('#importer',{state:'hidden'});
+    assert.deepEqual(await pizza.allTextContents(),['Imported Slice','Ember Slice']);
     assert.deepEqual(errors,[]);
     console.log('PASS gallery palettes, responsive layouts, keyboard, details, filters, offline cold tab and record integrity');
   } finally {await browser?.close();server.close();}
