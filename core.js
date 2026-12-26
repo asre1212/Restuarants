@@ -173,3 +173,27 @@ export function categoryTree(rows){
  }
  const order=items=>{items.sort((a,b)=>a.label.localeCompare(b.label));for(const item of items)order(item.children);};order(root.children);return root.children;
 }
+
+// Use the same canonical category paths as the journal, including subcategories.
+export function topRated(rows) {
+  const rated = rows.filter(row => !row.deletedAt && Number.isFinite(row.rating));
+  const cities = [];
+  for (const [city, limit, matches] of [
+    ['NYC', 5, isNYC],
+    ['Cleveland', 2, value => norm(value) === 'cleveland']
+  ]) {
+    const categories = [];
+    function collect(group) {
+      if (group.rows.length) {
+        const ranked = group.rows.sort((a,b) => b.rating - a.rating ||
+          a.name.localeCompare(b.name, 'en', {sensitivity:'base'}) ||
+          String(a.id).localeCompare(String(b.id), 'en'));
+        categories.push({label: group.path.join(' / '), rows: ranked.slice(0, limit)});
+      }
+      group.children.forEach(collect);
+    }
+    categoryTree(rated.filter(row => matches(row.city))).forEach(collect);
+    if (categories.length) cities.push({city, limit, categories});
+  }
+  return cities;
+}
