@@ -1,5 +1,7 @@
 {
   "format": "restaurants-inbox-index",
   "version": 1,
-  "files": []
+  "files": [
+    "tone-house-cleveland-20261226-1303.json"
+  ]
 }
