@@ -1,5 +1,7 @@
 {
   "format": "restaurants-inbox-index",
   "version": 1,
-  "files": []
+  "files": [
+    "vaca-verified-20261227-02.json"
+  ]
 }
