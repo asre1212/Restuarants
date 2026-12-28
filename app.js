@@ -70,14 +70,16 @@ let rows=[],selectedCity='',reviewRows=[],busy=false,toastTimer,editingSnapshot=
 function toast(text){$('status').textContent=text;$('status').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('status').hidden=true,6000);}
 function fail(error){console.error(error);toast('Could not finish: '+error.message);}
 async function refresh(){rows=await all();render();}
-function render(){
- if(!renderedCategorySearch){
-  for(const detail of $('restaurants').querySelectorAll('details[data-category-key]')){
-   if(detail.open)expandedCategories.add(detail.dataset.categoryKey);
-   else expandedCategories.delete(detail.dataset.categoryKey);
-  }
+// Data refreshes replace row objects. Keep normalized text only for live rows.
+const searchText=new WeakMap();
+function matches(row,query){
+ if(!searchText.has(row)){
+  searchText.set(row,norm([row.name,row.city,restaurantCountry(row),row.cuisine,row.notes,row.address,...row.tags].join(' ')));
  }
- const focused=document.activeElement,focusKey=focused?.dataset?.categoryNote,selection=focusKey?[focused.selectionStart,focused.selectionEnd]:null,openNotes=new Set([...document.querySelectorAll('.category-notes[open]')].map(el=>el.dataset.noteKey));
+ return searchText.get(row).includes(query);
+}
+let scope, previousMatches;
+function prepareScope(){
  const active=rows.filter(r=>!r.deletedAt),cities=[...new Set(active.map(r=>r.city))].sort((a,b)=>a.localeCompare(b));
  $('collection-summary').textContent=active.length?`${active.length} ${active.length===1?'place':'places'} · ${cities.length} ${cities.length===1?'city':'cities'}`:'Your next favorite starts here';
  document.body.dataset.view=view;
@@ -94,12 +96,29 @@ function render(){
  const locationScope=countryScope.filter(r=>!selectedCity||r.city===selectedCity);
  $('country-help').hidden=!locationScope.some(r=>!restaurantCountry(r));
  for(const [id,values]of [['city-options',cities],['cuisine-options',[...new Set(active.map(r=>r.cuisine))].sort()]]){$(id).replaceChildren(...values.map(v=>{const o=node('option');o.value=v;return o;}));}
- const q=norm($('search').value);
 
  const cuisine=$('map-cuisine').value,cuisines=[...new Set(locationScope.map(r=>r.cuisine))].sort((a,b)=>a.localeCompare(b));
  fillSelect('map-cuisine',cuisines,'All cuisines',cuisines.includes(cuisine)?cuisine:'');
+ return {active,region,locationScope};
+}
+function render({searchOnly=false}={}){
+ if(!renderedCategorySearch){
+  for(const detail of $('restaurants').querySelectorAll('details[data-category-key]')){
+   if(detail.open)expandedCategories.add(detail.dataset.categoryKey);
+   else expandedCategories.delete(detail.dataset.categoryKey);
+  }
+ }
+ const focused=document.activeElement,focusKey=focused?.dataset?.categoryNote,selection=focusKey?[focused.selectionStart,focused.selectionEnd]:null,openNotes=new Set([...document.querySelectorAll('.category-notes[open]')].map(el=>el.dataset.noteKey));
+ if(!scope || !searchOnly)scope=prepareScope();
+ const {active,region,locationScope}=scope;
+ const q=norm($('search').value),cuisine=$('map-cuisine').value;
  renderedCategorySearch=Boolean(q||$('map-cuisine').value);
- let found=locationScope.filter(r=>(!q||norm([r.name,r.city,restaurantCountry(r),r.cuisine,r.notes,r.address,...r.tags].join(' ')).includes(q))&&(!$('map-cuisine').value||r.cuisine===$('map-cuisine').value));
+ let found=locationScope.filter(r=>(!cuisine||r.cuisine===cuisine)&&(!q||matches(r,q)));
+ // Extending a query often leaves exactly the same rows. Keep their DOM,
+ // focus, scroll and loaded photos intact. Never skip a full data refresh.
+ if(searchOnly && q && previousMatches?.length===found.length &&
+    found.every((row,i)=>row===previousMatches[i]))return;
+ previousMatches=q?found:null;
  if(collection==='michelin')found=sortMichelin(found);
  const pendingCount=found.filter(isToTry).length;
  for(const o of $('visit-filter').options)o.textContent=o.value==='all'?`All visits (${found.length})`:o.value==='visited'?`Visited (${found.length-pendingCount})`:`To try (${pendingCount})`;
@@ -230,12 +249,19 @@ function edit(r){$('note-help').textContent='';editingSnapshot=r?JSON.parse(JSON
  updateRatingOptions();
  $('tags').value=(r?.tags||[]).filter(t=>!['visited','to try',norm(VISITED_UNRATED)].includes(norm(t))).join(', ');$('michelin-enabled').checked=(r?.michelinStars||0)>0;$('michelin-stars').value=String(r?.michelinStars||1);$('michelin-stars').disabled=!$('michelin-enabled').checked;$('editor-title').textContent=r?'Edit restaurant':'Add restaurant';populateEditorPickers();$('editor').showModal();$('name').focus();}
 $('add').onclick=()=>edit();$('empty-add').onclick=()=>edit();
-$('edit-form').addEventListener('submit',async event=>{event.preventDefault();if(busy)return;try{const raw=Object.fromEntries(['name','city','country','cuisine','rating','notes','address','url','latitude','longitude'].map(f=>[f,$(f).value]));raw.michelinStars=$('michelin-enabled').checked?Number($('michelin-stars').value):0;raw.tags=$('tags').value.split(',').map(t=>t.trim()).filter(Boolean);if($('visited').checked)raw.tags.push(VISITED_UNRATED);const value=clean(raw),old=editingSnapshot,now=new Date().toISOString();busy=true;$('save').disabled=true;await writeIfCurrent({...old,...value,id:old?.id||crypto.randomUUID(),createdAt:old?.createdAt||now,updatedAt:now},old);collection=restaurantCountry(value)==='United States'?'us':'international';selectedCountry='';if($('sort').value!=='top')selectedCity='';await refresh();$('editor').close();toast('Restaurant saved on this device.');maps.locateMissing();}catch(e){if(e.code==='STALE_RECORD')await refresh().catch(()=>{});$('edit-error').textContent=e.message;}finally{busy=false;$('save').disabled=false;}});
+$('edit-form').addEventListener('submit',async event=>{event.preventDefault();if(busy)return;try{const raw=Object.fromEntries(['name','city','country','cuisine','rating','notes','address','url','latitude','longitude'].map(f=>[f,$(f).value]));raw.michelinStars=$('michelin-enabled').checked?Number($('michelin-stars').value):0;raw.tags=$('tags').value.split(',').map(t=>t.trim()).filter(Boolean);if($('visited').checked)raw.tags.push(VISITED_UNRATED);const value=clean(raw),old=editingSnapshot,now=new Date().toISOString();busy=true;$('save').disabled=true;await writeIfCurrent({...old,...value,id:old?.id||crypto.randomUUID(),createdAt:old?.createdAt||now,updatedAt:now},old);
+ // Only new places switch the journal to their region.
+ if(!old){
+  collection=restaurantCountry(value)==='United States'?'us':'international';
+  selectedCountry='';
+  if($('sort').value!=='top')selectedCity='';
+ }
+ await refresh();$('editor').close();toast('Restaurant saved on this device.');maps.locateMissing();}catch(e){if(e.code==='STALE_RECORD')await refresh().catch(()=>{});$('edit-error').textContent=e.message;}finally{busy=false;$('save').disabled=false;}});
 $('editor').addEventListener('close',()=>{if(document.activeElement===document.body)$('view-list').focus();});
 $('michelin-enabled').onchange=()=>{$('michelin-stars').disabled=!$('michelin-enabled').checked;};
 for(const [id,name]of [['tab-all','us'],['tab-international','international'],['tab-michelin','michelin']])$(id).onclick=()=>{collection=name;selectedCountry='';selectedCity='';$('map-cuisine').value='';render();};
 document.querySelector('.collection-tabs').addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;const buttons=[...document.querySelectorAll('.collection-tabs [role=tab]')],index=buttons.indexOf(e.target);if(index<0)return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length,id=buttons[next].id;buttons[next].click();$(id)?.focus();});
-$('search').oninput=render;$('sort').onchange=()=>{
+$('search').oninput=()=>render({searchOnly:true});$('sort').onchange=()=>{
  if($('sort').value==='top'){
   view='list';
   if(visitFilter==='to-try')visitFilter='all';

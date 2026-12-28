@@ -172,3 +172,4 @@ h1 { font-size:clamp(1.52rem,6.95vw,2rem); letter-spacing:-.045em; line-height:1
 .rankings a span { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--edge); }
 .rankings a:is(:hover,[aria-current]) { background:var(--soft); }
 .rankings strong { margin-left:auto; white-space:nowrap; font-size:.9rem; font-variant-numeric:tabular-nums; }
+.gallery .more-places { grid-column:1/-1; justify-self:center; }
