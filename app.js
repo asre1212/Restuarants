@@ -30,6 +30,68 @@ const maps=createRestaurantMap({getRows:()=>rows,onChange:()=>refresh(),onEdit:r
 $('view-list').onclick=()=>{view='list';render();};
 $('view-map').onclick=()=>{view='map';render();maps.locateMissing();};
 const filterDropdown=$('filter-dropdown');
+setupMobileJournal();
+
+function setupMobileJournal(){
+ const dock=document.querySelector('.app-dock'),viewport=window.visualViewport;
+ const fields='input:not([type]),input:is([type=text],[type=search],[type=url],[type=number],[type=email],[type=tel],[type=password]),textarea,[contenteditable=true]';
+ const activeField=()=>document.activeElement?.matches(fields)?document.activeElement:null;
+ if(window.ResizeObserver){
+  new window.ResizeObserver(()=>{
+   $('journal').style.setProperty('--dock-height',dock.offsetHeight+'px');
+  }).observe(dock,{box:'border-box'});
+ }
+ // Safari can pan and shrink the visual viewport without resizing the page.
+ // Leave normal scrolling and pinch zoom to native fixed positioning.
+ if(viewport){
+  const align=()=>{
+   const editing=activeField()?.closest('#journal');
+   const inset=editing&&viewport.scale===1?Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop):0;
+   dock.style.setProperty('--keyboard-inset',inset+'px');
+  };
+  viewport.addEventListener('resize',align);
+  viewport.addEventListener('scroll',align);
+  window.addEventListener('resize',align);
+  document.addEventListener('focusin',align);
+  document.addEventListener('focusout',()=>dock.style.removeProperty('--keyboard-inset'));
+ }
+ $('search').addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)$('search').blur();
+ });
+ // Wait for a completed tap so keyboard dismissal cannot move a button
+ // between touchstart and click. Labels must still focus their controls.
+ function dismissOutside(event){
+  const field=activeField();
+  if(field&&!event.target.closest(fields+',select')&&!event.target.closest('label')?.control?.matches(fields))field.blur();
+ }
+ document.addEventListener('click',dismissOutside,true);
+
+ // Only a deliberate vertical gesture dismisses the keyboard. Focus scrolling,
+ // filtering, text selection and scrolling inside a text area do not.
+ let swipe;
+ const passive={capture:true,passive:true};
+ document.addEventListener('touchstart',event=>{
+  const field=activeField();
+  swipe=field&&event.touches.length===1&&!event.target.closest(fields+',select')
+   ?{field,x:event.touches[0].clientX,y:event.touches[0].clientY}:null;
+ },passive);
+ document.addEventListener('touchmove',event=>{
+  if(!swipe)return;
+  if(event.touches.length!==1||swipe.field!==activeField()){swipe=null;return;}
+  const point=event.touches[0],dy=Math.abs(point.clientY-swipe.y);
+  if(dy>=12&&dy>Math.abs(point.clientX-swipe.x)){
+   swipe.field.blur();
+   swipe=null;
+  }
+ },passive);
+ document.addEventListener('touchend',event=>{
+  // WebKit may omit click on plain text. Interactive targets wait for click
+  // so that the keyboard cannot move the target before activation.
+  if(swipe&&swipe.field===activeField()&&!event.target.closest('button,a,summary,label,[role=button]'))dismissOutside(event);
+  swipe=null;
+ },passive);
+ document.addEventListener('touchcancel',()=>{swipe=null;},passive);
+}
 const drawGallery = createGallery({
  $, node, button, edit, confirmDelete, tastings, render,
  showMap(row) {
