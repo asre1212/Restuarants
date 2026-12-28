@@ -122,8 +122,9 @@ export function clean(input, defaults = {}) {
   out.deletedAt = input.deletedAt ?? null;
   return withVisitStatus(out);
 }
+const compareNames = new Intl.Collator(undefined,{sensitivity:'base'}).compare;
 export function sortRestaurants(rows, direction = 'best') {
-  return [...rows].sort((a,b) => (a.rating == null) - (b.rating == null) || (a.rating != null && b.rating != null ? (direction === 'worst' ? a.rating-b.rating : b.rating-a.rating) : 0) || a.name.localeCompare(b.name,undefined,{sensitivity:'base'}));
+  return [...rows].sort((a,b) => (a.rating == null) - (b.rating == null) || (a.rating != null && b.rating != null ? (direction === 'worst' ? a.rating-b.rating : b.rating-a.rating) : 0) || compareNames(a.name,b.name));
 }
 export function parseCSV(text) {
   const rows=[]; let row=[],field='',quoted=false;

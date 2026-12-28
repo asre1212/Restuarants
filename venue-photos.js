@@ -315,10 +315,14 @@ export function createVenuePhotos($) {
     } catch { status.textContent = 'Photo storage unavailable.'; }
   };
   if (toggle.checked) load();
+  let indexedRows;
   return {
     reset(rows) {
       observer?.disconnect();
       targets.clear();
+      // A text query changes visible targets, not the local venue inventory.
+      if (rows === indexedRows) return;
+      indexedRows = rows;
       venues = new Map();
       const duplicate = new Set();
       for (const row of rows) {

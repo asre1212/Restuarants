@@ -109,7 +109,7 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
   dialog.addEventListener('close', () => {
     if (!dialog.open) dialog.replaceChildren();
     if (!wide?.matches && !dialog.open) tiles.get(selected)?.removeAttribute('aria-current');
-    if (!wide?.matches && !dialog.open && document.activeElement === document.body) tiles.get(selected)?.focus();
+    if (!wide?.matches && !dialog.open && document.activeElement === document.body) tiles.get(selected)?.focus({preventScroll:true});
   });
   pane.tabIndex = -1;
   pane.addEventListener('keydown', e => {
@@ -161,7 +161,66 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
     }
   }
 
+  function tile(row) {
+    const item = node('article', undefined, 'card tile');
+    const open = button('', () => select(row, true));
+    const art = node('span', undefined, 'tile-art');
+    const score = row.rating == null ? (isToTry(row) ? 'To try' : 'Visited · unrated') : '☆ ' + row.rating;
+    art.append(sketch(row), node('span', score, 'tile-score'));
+    if (row.michelinStars) {
+      const stars = node('span', '✿'.repeat(row.michelinStars), 'tile-stars');
+      stars.setAttribute('aria-label', row.michelinStars + ' Michelin stars');
+      art.append(stars);
+    }
+    const heading = node('h3');
+    const name = node('span', row.name);
+    open.append(art, name);
+    heading.append(open);
+    const meta = node('p', row.cuisine + ' · ' + row.city);
+    open.setAttribute('aria-label', [row.name, meta.textContent, score, row.michelinStars ? row.michelinStars+' Michelin stars' : ''].filter(Boolean).join(', '));
+    item.append(heading, meta);
+    photos.watch(art,item,row);
+    tiles.set(row.id, open);
+    return item;
+  }
+
+  // Sort and filter the complete list, but only mount a few screens of cards.
+  // The button is also a keyboard and non-IntersectionObserver fallback.
+  const pageSize = 24;
+  let observer, mounted = 0, previousQuery;
+  function drawPage() {
+    const fragment = document.createDocumentFragment();
+    const more = button('Show more restaurants', () => append(true), 'more-places');
+    function append(focus = false) {
+      if (!more.isConnected) return;
+      observer?.disconnect();
+      const first = mounted;
+      const end = Math.min(mounted + pageSize, displayed.length);
+      while (mounted < end) fragment.append(tile(displayed[mounted++]));
+      more.before(fragment);
+      if (focus) tiles.get(displayed[first].id).focus();
+      if (mounted === displayed.length) more.remove();
+      else observer?.observe(more);
+    }
+    if (window.IntersectionObserver) {
+      observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) append();
+      }, {rootMargin:'700px 0px'});
+    }
+    const query = JSON.stringify(['search','city-filter','country-filter','map-cuisine','visit-filter','sort'].map(id => $(id).value));
+    // Keep short lists in one piece and preserve loaded pages across an edit.
+    const initial = displayed.length <= 2 * pageSize ? displayed.length : pageSize;
+    const limit = query === previousQuery ? Math.max(initial, mounted) : initial;
+    previousQuery = query;
+    mounted = 0;
+    while (mounted < Math.min(limit, displayed.length)) fragment.append(tile(displayed[mounted++]));
+    if (mounted < displayed.length) fragment.append(more);
+    $('restaurants').append(fragment);
+    if (more.isConnected) observer?.observe(more);
+  }
+
   return function draw(found, collection, view, rows = found, rankings = null) {
+    observer?.disconnect();
     photos.reset(rows);
     const active = view === 'list' && !grouped;
     const ranked = view === 'list' && rankings !== null;
@@ -179,30 +238,7 @@ export function createGallery({$, node, button, edit, confirmDelete, tastings, r
     } else if (active) {
       const sorted = collection === 'michelin' ? found : sortRestaurants(found, $('sort').value);
       displayed = [...sorted.filter(row => !isToTry(row)), ...sorted.filter(isToTry)];
-      const fragment = document.createDocumentFragment();
-      for (const row of displayed) {
-        const item = node('article', undefined, 'card tile');
-        const open = button('', () => select(row, true));
-        const art = node('span', undefined, 'tile-art');
-        const score = row.rating == null ? (isToTry(row) ? 'To try' : 'Visited · unrated') : '☆ ' + row.rating;
-        art.append(sketch(row), node('span', score, 'tile-score'));
-        if (row.michelinStars) {
-          const stars = node('span', '✿'.repeat(row.michelinStars), 'tile-stars');
-          stars.setAttribute('aria-label', row.michelinStars + ' Michelin stars');
-          art.append(stars);
-        }
-        const heading = node('h3');
-        const name = node('span', row.name);
-        open.append(art, name);
-        heading.append(open);
-        const meta = node('p', row.cuisine + ' · ' + row.city);
-        open.setAttribute('aria-label', [row.name, meta.textContent, score, row.michelinStars ? row.michelinStars+' Michelin stars' : ''].filter(Boolean).join(', '));
-        item.append(heading, meta);
-        photos.watch(art,item,row);
-        tiles.set(row.id, open);
-        fragment.append(item);
-      }
-      $('restaurants').append(fragment);
+      drawPage();
     }
     adapt();
     return ranked || active || view === 'map';
